@@ -36,6 +36,7 @@ async function request(endpoint, { method = 'GET', body = null, token = null } =
 
 export const publicApi = {
   getCatalog: () => request('/catalog'),
+  getPaymentSettings: () => request('/payment-settings'),
   createOrder: (payload) => request('/orders', { method: 'POST', body: payload }),
   trackOrder: (code) => request(`/orders/track/${encodeURIComponent(code)}`),
   uploadPaymentProof: (code, formData) =>
@@ -47,6 +48,9 @@ export const publicApi = {
 
 export const adminApi = {
   login: (credentials) => request('/admin/login', { method: 'POST', body: credentials }),
+  getPaymentSettings: (token) => request('/admin/payment-settings', { token }),
+  updatePaymentSettings: (token, payload) =>
+    request('/admin/payment-settings', { method: 'PUT', body: payload, token }),
   getOrders: (token, status = 'ALL') =>
     request(`/admin/orders?status=${encodeURIComponent(status)}`, { token }),
   updateOrderStatus: (token, orderId, payload) =>

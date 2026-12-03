@@ -12,6 +12,7 @@ import {
 
 const STATUS_FILTERS = ['ALL', 'PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
 const NEXT_STATUS_OPTIONS = ['PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
+const PAYMENT_STATUS_OPTIONS = ['UNPAID', 'WAITING_VERIFICATION', 'PAID', 'REJECTED'];
 const TOPPING_CATEGORIES = [
   'Kerupuk & Mie',
   'Ceker & Tulang',
@@ -19,6 +20,32 @@ const TOPPING_CATEGORIES = [
   'Sayuran & Jamur',
   'Protein & Lainnya',
 ];
+
+const PAYMENT_METHOD_LABELS = {
+  CASH: 'Tunai / Kasir',
+  QRIS: 'QRIS',
+  EWALLET: 'E-Wallet',
+  BANK_TRANSFER: 'Transfer Bank',
+};
+
+const PAYMENT_STATUS_META = {
+  UNPAID: {
+    label: 'Belum Bayar',
+    tone: 'border-zinc-200 bg-zinc-100 text-zinc-700',
+  },
+  WAITING_VERIFICATION: {
+    label: 'Menunggu Verifikasi',
+    tone: 'border-amber-300 bg-amber-50 text-amber-800',
+  },
+  PAID: {
+    label: 'Lunas / Terverifikasi',
+    tone: 'border-emerald-300 bg-emerald-50 text-emerald-800',
+  },
+  REJECTED: {
+    label: 'Bukti Ditolak',
+    tone: 'border-red-300 bg-red-50 text-red-700',
+  },
+};
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -33,6 +60,19 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Pengaturan Pembayaran (QRIS / E-Wallet / Transfer Bank)
+  const [paymentSettings, setPaymentSettings] = useState({
+    qrisEnabled: true,
+    qrisLabel: 'QRIS Warung Seblak',
+    qrisImageUrl: '',
+    ewalletEnabled: false,
+    ewalletInfo: '',
+    bankTransferEnabled: false,
+    bankTransferInfo: '',
+  });
+  const [qrisFile, setQrisFile] = useState(null);
+  const [savingPayment, setSavingPayment] = useState(false);
 
   // Modal Tambah Menu
   const [showAddMenuModal, setShowAddMenuModal] = useState(false);
@@ -115,13 +155,31 @@ export default function AdminDashboardPage() {
     }
   }, [token]);
 
+  const loadPaymentSettings = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await adminApi.getPaymentSettings(token);
+      if (res?.settings) {
+        setPaymentSettings((prev) => ({ ...prev, ...res.settings }));
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal memuat pengaturan pembayaran');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
   useEffect(() => {
     if (tab === 'orders') {
       loadOrders();
-    } else {
+    } else if (tab === 'catalog') {
       loadCatalog();
+    } else if (tab === 'payment') {
+      loadPaymentSettings();
     }
-  }, [tab, loadOrders, loadCatalog]);
+  }, [tab, loadOrders, loadCatalog, loadPaymentSettings]);
 
   async function handleStatusChange(orderId, nextStatus) {
     setFeedback('');
@@ -132,6 +190,51 @@ export default function AdminDashboardPage() {
       loadOrders();
     } catch (err) {
       setErrorMsg(err.message);
+    }
+  }
+
+  async function handlePaymentStatusChange(orderId, orderCode, nextPaymentStatus) {
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      await adminApi.updateOrderPayment(token, orderId, { payment_status: nextPaymentStatus });
+      const label = PAYMENT_STATUS_META[nextPaymentStatus]?.label || nextPaymentStatus;
+      setFeedback(`Status pembayaran ${orderCode} diubah menjadi ${label}`);
+      loadOrders();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleSavePaymentSettings(e) {
+    e.preventDefault();
+    if (!token) return;
+    setFeedback('');
+    setErrorMsg('');
+    setSavingPayment(true);
+    try {
+      const formData = new FormData();
+      formData.append('qrisEnabled', String(Boolean(paymentSettings.qrisEnabled)));
+      formData.append('qrisLabel', String(paymentSettings.qrisLabel || 'QRIS Warung Seblak').trim());
+      formData.append('qrisImageUrl', String(paymentSettings.qrisImageUrl || '').trim());
+      formData.append('ewalletEnabled', String(Boolean(paymentSettings.ewalletEnabled)));
+      formData.append('ewalletInfo', String(paymentSettings.ewalletInfo || '').trim());
+      formData.append('bankTransferEnabled', String(Boolean(paymentSettings.bankTransferEnabled)));
+      formData.append('bankTransferInfo', String(paymentSettings.bankTransferInfo || '').trim());
+      if (qrisFile) {
+        formData.append('qris_image', qrisFile);
+      }
+
+      const res = await adminApi.updatePaymentSettings(token, formData);
+      if (res?.settings) {
+        setPaymentSettings(res.settings);
+      }
+      setQrisFile(null);
+      setFeedback('Pengaturan pembayaran & QRIS berhasil disimpan!');
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal menyimpan pengaturan pembayaran');
+    } finally {
+      setSavingPayment(false);
     }
   }
 
@@ -355,11 +458,11 @@ export default function AdminDashboardPage() {
         <div>
           <h1 className="text-xl font-extrabold text-zinc-900 sm:text-2xl">Dashboard Admin</h1>
           <p className="text-xs text-zinc-500">
-            Kelola antrean pesanan, paket mangkuk, dan stok bahan prasmanan
+            Kelola antrean pesanan, paket mangkuk, stok bahan, dan metode pembayaran
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setTab('orders')}
@@ -384,6 +487,17 @@ export default function AdminDashboardPage() {
           </button>
           <button
             type="button"
+            onClick={() => setTab('payment')}
+            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
+              tab === 'payment'
+                ? 'bg-orange-600 text-white'
+                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            Pembayaran
+          </button>
+          <button
+            type="button"
             onClick={handleLogout}
             className="min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 sm:px-3.5"
           >
@@ -404,7 +518,7 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {tab === 'orders' ? (
+      {tab === 'orders' && (
         <section className="mt-5 sm:mt-6">
           <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="-mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
@@ -442,6 +556,11 @@ export default function AdminDashboardPage() {
             <div className="space-y-4">
               {orders.map((ord) => {
                 const st = formatStatus(ord.status);
+                const payMethod = PAYMENT_METHOD_LABELS[ord.payment_method] || ord.payment_method || 'Tunai / Kasir';
+                const payStatusKey = ord.payment_status || 'UNPAID';
+                const payStatusMeta = PAYMENT_STATUS_META[payStatusKey] || PAYMENT_STATUS_META.UNPAID;
+                const proofUrl = getAssetUrl(ord.payment_proof_url);
+
                 return (
                   <div
                     key={ord.id}
@@ -458,6 +577,11 @@ export default function AdminDashboardPage() {
                           >
                             {st.label}
                           </span>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${payStatusMeta.tone}`}
+                          >
+                            {payMethod} · {payStatusMeta.label}
+                          </span>
                         </div>
                         <p className="mt-1 text-xs text-zinc-600">
                           <strong>{ord.customer_name}</strong> ({ord.customer_phone}) ·{' '}
@@ -466,21 +590,71 @@ export default function AdminDashboardPage() {
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 sm:justify-end">
-                        <label className="text-xs font-semibold text-zinc-600">Ubah Status:</label>
-                        <select
-                          value={ord.status}
-                          onChange={(e) => handleStatusChange(ord.id, e.target.value)}
-                          className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-500"
-                        >
-                          {NEXT_STATUS_OPTIONS.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {formatStatus(opt).label}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-xs font-semibold text-zinc-600">Masak:</label>
+                          <select
+                            value={ord.status}
+                            onChange={(e) => handleStatusChange(ord.id, e.target.value)}
+                            className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-500"
+                          >
+                            {NEXT_STATUS_OPTIONS.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {formatStatus(opt).label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-xs font-semibold text-zinc-600">Bayar:</label>
+                          <select
+                            value={payStatusKey}
+                            onChange={(e) =>
+                              handlePaymentStatusChange(ord.id, ord.order_code, e.target.value)
+                            }
+                            className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-500"
+                          >
+                            {PAYMENT_STATUS_OPTIONS.map((pOpt) => (
+                              <option key={pOpt} value={pOpt}>
+                                {PAYMENT_STATUS_META[pOpt]?.label || pOpt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
                     </div>
+
+                    {proofUrl && (
+                      <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200/80 bg-amber-50/50 p-3 text-xs">
+                        <a
+                          href={proofUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0"
+                        >
+                          <img
+                            src={proofUrl}
+                            alt={`Bukti bayar ${ord.order_code}`}
+                            className="h-16 w-16 rounded-lg border border-zinc-200 bg-white object-cover"
+                          />
+                        </a>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-zinc-900">Bukti Pembayaran ({payMethod})</p>
+                          <p className="text-[11px] text-zinc-600">
+                            Klik gambar untuk membuka ukuran penuh sebelum mengubah status bayar.
+                          </p>
+                        </div>
+                        <a
+                          href={proofUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                        >
+                          Lihat Bukti
+                        </a>
+                      </div>
+                    )}
 
                     <div className="mt-3 space-y-2">
                       {(ord.items || []).map((item) => {
@@ -529,7 +703,9 @@ export default function AdminDashboardPage() {
             </div>
           )}
         </section>
-      ) : (
+      )}
+
+      {tab === 'catalog' && (
         <section className="mt-5 space-y-6 sm:mt-6">
           {/* Blok 1: Paket / Dasar Mangkuk */}
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
@@ -759,6 +935,163 @@ export default function AdminDashboardPage() {
               })}
             </div>
           </div>
+        </section>
+      )}
+
+      {tab === 'payment' && (
+        <section className="mt-5 sm:mt-6">
+          <form
+            onSubmit={handleSavePaymentSettings}
+            className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-6"
+          >
+            <div className="border-b border-zinc-100 pb-3.5">
+              <h2 className="text-base font-bold text-zinc-900">Pengaturan Pembayaran</h2>
+              <p className="text-xs text-zinc-500">
+                Upload atau ganti gambar QRIS langsung dari sini serta atur ketersediaan E-Wallet &amp; Transfer Bank
+              </p>
+            </div>
+
+            {/* Blok QRIS */}
+            <div className="space-y-3 rounded-xl border border-amber-200/80 bg-amber-50/40 p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-bold text-zinc-900">QRIS</p>
+                  <p className="text-[11px] text-zinc-500">
+                    Pembeli bisa melihat dan mengunduh gambar QRIS saat checkout
+                  </p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-zinc-800">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(paymentSettings.qrisEnabled)}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, qrisEnabled: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-orange-600"
+                  />
+                  <span>Aktif</span>
+                </label>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">Label QRIS</label>
+                <input
+                  type="text"
+                  value={paymentSettings.qrisLabel || ''}
+                  onChange={(e) =>
+                    setPaymentSettings((prev) => ({ ...prev, qrisLabel: e.target.value }))
+                  }
+                  placeholder="Contoh: QRIS Warung Seblak"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                {paymentSettings.qrisImageUrl && (
+                  <img
+                    src={getAssetUrl(paymentSettings.qrisImageUrl)}
+                    alt="Preview QRIS"
+                    className="h-28 w-28 shrink-0 rounded-xl border border-zinc-200 bg-white object-contain p-1.5"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                    Upload / Ganti Gambar QRIS
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setQrisFile(e.target.files?.[0] || null)}
+                    className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-zinc-700 hover:file:bg-zinc-200"
+                  />
+                  <p className="mt-1 text-[10px] text-zinc-500">
+                    Pilih file gambar QRIS lalu klik Simpan Pengaturan untuk mengunggah ke Cloudinary.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Blok E-Wallet */}
+            <div className="space-y-2.5 rounded-xl border border-zinc-200 p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-bold text-zinc-900">
+                    E-Wallet (GoPay / OVO / DANA / ShopeePay)
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    Nonaktif secara default sampai diaktifkan di sini
+                  </p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-zinc-800">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(paymentSettings.ewalletEnabled)}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, ewalletEnabled: e.target.checked }))
+                    }
+                    className="h-4 w-4 accent-orange-600"
+                  />
+                  <span>Aktif</span>
+                </label>
+              </div>
+
+              <textarea
+                rows={2}
+                value={paymentSettings.ewalletInfo || ''}
+                onChange={(e) =>
+                  setPaymentSettings((prev) => ({ ...prev, ewalletInfo: e.target.value }))
+                }
+                placeholder="Contoh: GoPay / DANA / OVO: 081234567890 a.n. Warung Seblak"
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            {/* Blok Transfer Bank */}
+            <div className="space-y-2.5 rounded-xl border border-zinc-200 p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-bold text-zinc-900">Transfer Bank</p>
+                  <p className="text-[11px] text-zinc-500">
+                    Nonaktif secara default sampai diaktifkan di sini
+                  </p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-zinc-800">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(paymentSettings.bankTransferEnabled)}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({
+                        ...prev,
+                        bankTransferEnabled: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-orange-600"
+                  />
+                  <span>Aktif</span>
+                </label>
+              </div>
+
+              <textarea
+                rows={2}
+                value={paymentSettings.bankTransferInfo || ''}
+                onChange={(e) =>
+                  setPaymentSettings((prev) => ({ ...prev, bankTransferInfo: e.target.value }))
+                }
+                placeholder="Contoh: BCA 1234567890 a.n. Warung Seblak"
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingPayment}
+                className="rounded-xl bg-orange-600 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-orange-700 disabled:opacity-60"
+              >
+                {savingPayment ? 'Menyimpan...' : 'Simpan Pengaturan Pembayaran'}
+              </button>
+            </div>
+          </form>
         </section>
       )}
 

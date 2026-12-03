@@ -1,20 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
-import { publicApi } from '../../services/api';
+import { getAssetUrl, publicApi } from '../../services/api';
 import { formatBroth, formatRupiah, formatToppingsSummary } from '../../utils/format';
 
-const PAYMENT_METHODS = [
-  { id: 'CASH', label: 'Tunai / Kasir' },
-  { id: 'QRIS', label: 'QRIS' },
-  { id: 'EWALLET', label: 'E-Wallet' },
-  { id: 'BANK_TRANSFER', label: 'Transfer Bank' },
-];
+const DEFAULT_PAYMENT_CONFIG = {
+  qrisEnabled: true,
+  qrisLabel: 'QRIS Warung Seblak',
+  qrisImageUrl: '',
+  ewalletEnabled: false,
+  ewalletInfo: '',
+  bankTransferEnabled: false,
+  bankTransferInfo: '',
+};
 
 export default function CartDrawer({ open, onClose }) {
   const { items, estimatedTotal, updateQuantity, removeItem, clearCart, saveOrderCode } = useCart();
   const navigate = useNavigate();
 
+  const [paymentConfig, setPaymentConfig] = useState(DEFAULT_PAYMENT_CONFIG);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [orderType, setOrderType] = useState('takeaway');
@@ -23,11 +27,73 @@ export default function CartDrawer({ open, onClose }) {
   const [paymentProof, setPaymentProof] = useState(null);
   const [orderNote, setOrderNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [downloadingQris, setDownloadingQris] = useState(false);
+  const [qrisLoadError, setQrisLoadError] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    publicApi
+      .getPaymentSettings()
+      .then((res) => {
+        if (!active || !res?.settings) return;
+        const nextCfg = { ...DEFAULT_PAYMENT_CONFIG, ...res.settings };
+        setPaymentConfig(nextCfg);
+        setQrisLoadError(false);
+      })
+      .catch(() => {
+        // Gunakan konfigurasi default bila gagal memuat
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   if (!open) return null;
 
-  const isNonCash = paymentMethod !== 'CASH';
+  const availableMethods = [
+    { id: 'CASH', label: 'Tunai / Kasir', enabled: true },
+    { id: 'QRIS', label: 'QRIS', enabled: Boolean(paymentConfig.qrisEnabled) },
+    { id: 'EWALLET', label: 'E-Wallet', enabled: Boolean(paymentConfig.ewalletEnabled) },
+    {
+      id: 'BANK_TRANSFER',
+      label: 'Transfer Bank',
+      enabled: Boolean(paymentConfig.bankTransferEnabled),
+    },
+  ].filter((m) => m.enabled);
+
+  const activePaymentMethod = availableMethods.some((m) => m.id === paymentMethod)
+    ? paymentMethod
+    : 'CASH';
+
+  const isNonCash = activePaymentMethod !== 'CASH';
+  const qrisSrc = getAssetUrl(paymentConfig.qrisImageUrl);
+
+  async function handleDownloadQris() {
+    if (!qrisSrc) return;
+    setErrorMsg('');
+    setDownloadingQris(true);
+    try {
+      const response = await fetch(qrisSrc);
+      if (!response.ok) {
+        throw new Error('Gagal mengambil file gambar QRIS.');
+      }
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = 'qris-warung-seblak.png';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal mengunduh QRIS.');
+    } finally {
+      setDownloadingQris(false);
+    }
+  }
 
   async function handleCheckout(e) {
     e.preventDefault();
@@ -56,7 +122,7 @@ export default function CartDrawer({ open, onClose }) {
         formData.append('customer_phone', customerPhone.trim());
         formData.append('order_type', orderType);
         formData.append('table_or_address', tableOrAddress.trim());
-        formData.append('payment_method', paymentMethod);
+        formData.append('payment_method', activePaymentMethod);
         formData.append('order_note', orderNote.trim());
         formData.append('items', JSON.stringify(normalizedItems));
         formData.append('payment_proof', paymentProof);
@@ -67,7 +133,7 @@ export default function CartDrawer({ open, onClose }) {
           customer_phone: customerPhone.trim(),
           order_type: orderType,
           table_or_address: tableOrAddress.trim(),
-          payment_method: paymentMethod,
+          payment_method: activePaymentMethod,
           order_note: orderNote.trim(),
           items: normalizedItems,
         };
@@ -131,7 +197,7 @@ export default function CartDrawer({ open, onClose }) {
                         )}
                         {item.item_note && (
                           <p className="mt-0.5 text-[11px] italic text-zinc-500">
-                            Catatan: "{item.item_note}"
+                            Catatan: &ldquo;{item.item_note}&rdquo;
                           </p>
                         )}
                       </div>
@@ -177,7 +243,9 @@ export default function CartDrawer({ open, onClose }) {
                 </p>
 
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Nama Pemesan *</label>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">
+                    Nama Pemesan *
+                  </label>
                   <input
                     type="text"
                     required
@@ -189,7 +257,9 @@ export default function CartDrawer({ open, onClose }) {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">No. WhatsApp *</label>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">
+                    No. WhatsApp *
+                  </label>
                   <input
                     type="tel"
                     required
@@ -201,7 +271,9 @@ export default function CartDrawer({ open, onClose }) {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-700">Tipe Pesanan</label>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">
+                    Tipe Pesanan
+                  </label>
                   <div className="grid grid-cols-3 gap-1.5">
                     {[
                       { id: 'takeaway', label: 'Takeaway' },
@@ -251,8 +323,12 @@ export default function CartDrawer({ open, onClose }) {
                   <label className="mb-1 block text-xs font-medium text-zinc-700">
                     Metode Pembayaran
                   </label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {PAYMENT_METHODS.map((pm) => (
+                  <div
+                    className={`grid gap-1.5 ${
+                      availableMethods.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                    }`}
+                  >
+                    {availableMethods.map((pm) => (
                       <button
                         key={pm.id}
                         type="button"
@@ -261,7 +337,7 @@ export default function CartDrawer({ open, onClose }) {
                           if (pm.id === 'CASH') setPaymentProof(null);
                         }}
                         className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                          paymentMethod === pm.id
+                          activePaymentMethod === pm.id
                             ? 'border-orange-600 bg-orange-50 text-orange-700'
                             : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
                         }`}
@@ -271,36 +347,55 @@ export default function CartDrawer({ open, onClose }) {
                     ))}
                   </div>
 
-                  {paymentMethod === 'QRIS' && (
+                  {activePaymentMethod === 'QRIS' && (
                     <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-zinc-700">
-                      <p className="font-bold text-zinc-900">QRIS Warung Seblak</p>
-                      <p className="mt-0.5 text-[11px] text-zinc-600">
-                        Scan QRIS berikut lalu lampirkan bukti bayar (bisa juga diunggah di halaman Lacak Pesanan).
+                      <p className="font-bold text-zinc-900">
+                        {paymentConfig.qrisLabel || 'QRIS Warung Seblak'}
                       </p>
-                      <img
-                        src="/qris-warung.png"
-                        alt="QRIS Warung Seblak"
-                        className="mx-auto mt-2.5 h-36 w-36 rounded-lg border border-zinc-200 bg-white object-contain p-1.5"
-                      />
+                      <p className="mt-0.5 text-[11px] text-zinc-600">
+                        Unduh gambar QRIS lalu unggah/scan di aplikasi e-wallet atau bank mobile
+                        kamu, kemudian lampirkan bukti bayar.
+                      </p>
+
+                      {qrisSrc && !qrisLoadError ? (
+                        <>
+                          <img
+                            src={qrisSrc}
+                            alt="QRIS Warung Seblak"
+                            onError={() => setQrisLoadError(true)}
+                            className="mx-auto mt-2.5 h-40 w-40 rounded-lg border border-zinc-200 bg-white object-contain p-1.5"
+                          />
+                          <button
+                            type="button"
+                            disabled={downloadingQris}
+                            onClick={handleDownloadQris}
+                            className="mt-2.5 w-full rounded-xl border border-orange-300 bg-white px-3 py-2 text-xs font-bold text-orange-700 transition hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {downloadingQris ? 'Mengunduh QRIS...' : 'Unduh QRIS'}
+                          </button>
+                        </>
+                      ) : (
+                        <div className="mt-2.5 rounded-lg border border-dashed border-amber-300 bg-white px-3 py-4 text-center text-[11px] text-zinc-500">
+                          QRIS belum diunggah oleh admin.
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  {paymentMethod === 'EWALLET' && (
+                  {activePaymentMethod === 'EWALLET' && paymentConfig.ewalletEnabled && (
                     <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-zinc-700">
-                      <p className="font-bold text-zinc-900">GoPay / OVO / DANA / ShopeePay</p>
-                      <p className="mt-1 font-mono text-xs font-bold text-zinc-900">08xx-xxxx-xxxx</p>
-                      <p className="text-[11px] text-zinc-600">a.n. Warung Seblak</p>
+                      <p className="font-bold text-zinc-900">E-Wallet</p>
+                      <p className="mt-1 whitespace-pre-line text-xs text-zinc-700">
+                        {paymentConfig.ewalletInfo}
+                      </p>
                     </div>
                   )}
 
-                  {paymentMethod === 'BANK_TRANSFER' && (
+                  {activePaymentMethod === 'BANK_TRANSFER' && paymentConfig.bankTransferEnabled && (
                     <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-zinc-700">
                       <p className="font-bold text-zinc-900">Transfer Bank</p>
-                      <p className="mt-1 text-xs">
-                        <strong>BCA:</strong> <span className="font-mono font-bold">1234567890</span> (a.n. Warung Seblak)
-                      </p>
-                      <p className="mt-0.5 text-xs">
-                        <strong>BRI:</strong> <span className="font-mono font-bold">0987654321</span> (a.n. Warung Seblak)
+                      <p className="mt-1 whitespace-pre-line text-xs text-zinc-700">
+                        {paymentConfig.bankTransferInfo}
                       </p>
                     </div>
                   )}
