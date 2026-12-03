@@ -66,14 +66,14 @@ export default function HomePage({ onOpenCart }) {
   }
 
   return (
-<main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:pb-8 sm:pt-8">
+    <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:pb-8 sm:pt-8">
       {/* Hero Banner */}
-      <section className="rounded-3xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-amber-50 p-6 sm:p-8">
+      <section className="rounded-3xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-amber-50 p-5 sm:p-8">
         <span className="inline-block rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-800">
           Pesan Tanpa Akun · Dilengkapi Kode Tracking
         </span>
         <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-zinc-900 sm:text-4xl">
-          Racik Seblak Pedas & Topping Sesuai Selera
+          Racik Seblak Pedas &amp; Topping Sesuai Selera
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-zinc-600 sm:text-base">
           Bisa pesan 1 porsi atau banyak mangkuk sekaligus dalam satu kode pesanan. Pantau langsung
@@ -89,7 +89,7 @@ export default function HomePage({ onOpenCart }) {
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
             {[1, 2, 3].map((n) => (
               <div key={n} className="h-52 animate-pulse rounded-2xl bg-zinc-100" />
             ))}
@@ -99,28 +99,30 @@ export default function HomePage({ onOpenCart }) {
             {error}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
             {menus.map((menu) => (
               <div
                 key={menu.id}
-                className="flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs transition hover:border-orange-300"
+                className="flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-2xs transition hover:border-orange-300 sm:p-5"
               >
                 <div>
                   <CatalogImage
                     src={getAssetUrl(menu.image_url)}
                     alt={menu.name}
-                    fallbackText={`Belum ada foto · ${menu.name}`}
-                    className="mb-3.5 h-36 w-full"
-                    fallbackClassName="mb-3.5 h-36 w-full text-xs font-semibold"
+                    fallbackText={menu.name.slice(0, 2).toUpperCase()}
+                    className="mb-2.5 h-28 w-full sm:mb-3.5 sm:h-36"
+                    fallbackClassName="mb-2.5 h-28 w-full text-base sm:mb-3.5 sm:h-36 sm:text-xs sm:font-semibold"
                   />
 
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-base font-bold text-zinc-900">{menu.name}</h3>
-                    <span className="shrink-0 rounded-lg bg-orange-50 px-2.5 py-1 text-xs font-bold text-orange-700">
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-2">
+                    <h3 className="truncate text-xs font-bold text-zinc-900 sm:text-base">
+                      {menu.name}
+                    </h3>
+                    <span className="w-fit shrink-0 rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-700 sm:rounded-lg sm:px-2.5 sm:py-1 sm:text-xs">
                       {formatRupiah(menu.base_price)}
                     </span>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-zinc-600">
+                  <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-zinc-600 sm:mt-2 sm:text-xs sm:leading-relaxed">
                     {menu.description || 'Racikan seblak hangat pilihan'}
                   </p>
                 </div>
@@ -128,9 +130,10 @@ export default function HomePage({ onOpenCart }) {
                 <button
                   type="button"
                   onClick={() => setActiveMenu(menu)}
-                  className="mt-5 w-full rounded-xl bg-zinc-900 py-2.5 text-xs font-bold text-white transition hover:bg-orange-600"
+                  className="mt-3 w-full rounded-xl bg-zinc-900 px-2 py-2 text-[11px] font-bold text-white transition hover:bg-orange-600 sm:mt-5 sm:px-4 sm:py-2.5 sm:text-xs"
                 >
-                  Racik & Pilih Topping
+                  <span className="sm:hidden">Racik</span>
+                  <span className="hidden sm:inline">Racik &amp; Pilih Topping</span>
                 </button>
               </div>
             ))}
@@ -141,7 +144,7 @@ export default function HomePage({ onOpenCart }) {
       {/* Daftar Topping / Bahan Prasmanan Tersedia */}
       <section className="mt-10">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-zinc-900">Daftar Bahan & Topping Prasmanan</h2>
+          <h2 className="text-lg font-bold text-zinc-900">Daftar Bahan &amp; Topping Prasmanan</h2>
           <span className="text-xs text-zinc-500">{toppings.length} bahan tersedia</span>
         </div>
 
@@ -159,17 +162,17 @@ export default function HomePage({ onOpenCart }) {
                 fallbackClassName="h-28 w-full text-lg"
               />
 
-<div className="mt-2.5 px-0.5">
-  <p className="truncate text-xs font-bold text-zinc-900">{t.name}</p>
-  <div className="flex items-center justify-between">
-    <p className="text-[11px] font-semibold text-orange-700">
-      +{formatRupiah(t.price)}
-    </p>
-    <span className="text-[10px] font-medium text-zinc-500">
-      Stok {t.stock}
-    </span>
-  </div>
-</div>
+              <div className="mt-2.5 px-0.5">
+                <p className="truncate text-xs font-bold text-zinc-900">{t.name}</p>
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold text-orange-700">
+                    +{formatRupiah(t.price)}
+                  </p>
+                  <span className="text-[10px] font-medium text-zinc-500">
+                    Stok {t.stock}
+                  </span>
+                </div>
+              </div>
             </div>
           ))}
         </div>
