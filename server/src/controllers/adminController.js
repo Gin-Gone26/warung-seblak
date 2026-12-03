@@ -1,10 +1,13 @@
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { v2: cloudinary } = require('cloudinary');
 const db = require('../config/db');
+
+const VALID_STATUSES = ['PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
+const VALID_PAYMENT_STATUSES = ['UNPAID', 'WAITING_VERIFICATION', 'PAID', 'REJECTED'];
 
 const hasCloudinaryConfig = Boolean(
   process.env.CLOUDINARY_CLOUD_NAME &&
@@ -20,31 +23,6 @@ if (hasCloudinaryConfig) {
   });
 }
 
-function extractCloudinaryPublicId(imageUrl) {
-  if (!imageUrl || typeof imageUrl !== 'string') return null;
-  if (!imageUrl.includes('res.cloudinary.com')) return null;
-
-  try {
-    const parsed = new URL(imageUrl);
-    const uploadMarker = '/upload/';
-    const idx = parsed.pathname.indexOf(uploadMarker);
-    if (idx === -1) return null;
-
-    const afterUpload = parsed.pathname.slice(idx + uploadMarker.length);
-    // Hapus transformasi jika ada, lalu ambil path setelah versi v12345/
-    const parts = afterUpload.split('/').filter(Boolean);
-    if (parts.length > 0 && /^v\d+$/.test(parts[0])) {
-      parts.shift();
-    }
-    if (parts.length === 0) return null;
-
-    const joined = parts.join('/');
-    return joined.replace(/\.[^/.]+$/, '');
-  } catch {
-    return null;
-  }
-}
-
 async function saveUploadedImage(file, folder = 'warung-seblak') {
   if (!file) return null;
 
@@ -55,8 +33,8 @@ async function saveUploadedImage(file, folder = 'warung-seblak') {
           folder,
           resource_type: 'image',
         },
-        (err, result) => {
-          if (err) return reject(err);
+        (error, result) => {
+          if (error) return reject(error);
           resolve(result?.secure_url || null);
         }
       );
@@ -64,7 +42,6 @@ async function saveUploadedImage(file, folder = 'warung-seblak') {
     });
   }
 
-  // Fallback penyimpanan lokal jika variabel Cloudinary belum diset
   const uploadsDir = path.join(__dirname, '../../uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
 
@@ -82,37 +59,49 @@ async function saveUploadedImage(file, folder = 'warung-seblak') {
   return `/uploads/${uniqueName}`;
 }
 
-async function deleteUploadedFile(imageUrl) {
-  if (!imageUrl || typeof imageUrl !== 'string') return;
+function toJakartaDateParts(dateInput) {
+  const d = new Date(dateInput);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
 
-  const publicId = extractCloudinaryPublicId(imageUrl);
-  if (publicId && hasCloudinaryConfig) {
-    try {
-      await cloudinary.uploader.destroy(publicId);
-    } catch (err) {
-      console.error('Gagal menghapus gambar di Cloudinary:', err);
-    }
-    return;
+  const map = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
   }
+  const year = Number(map.year);
+  const month = Number(map.month);
+  const day = Number(map.day);
+  const dateStr = `${map.year}-${map.month}-${map.day}`;
+  return { year, month, day, dateStr };
+}
 
-  if (imageUrl.startsWith('/uploads/')) {
-    const filename = path.basename(imageUrl);
-    const fullPath = path.join(__dirname, '../../uploads', filename);
-    fs.unlink(fullPath, (err) => {
-      if (err && err.code !== 'ENOENT') {
-        console.error('Gagal menghapus file gambar lokal:', err);
-      }
-    });
-  }
+function getMondayDateStr(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const utcDate = new Date(Date.UTC(y, m - 1, d));
+  const dayOfWeek = utcDate.getUTCDay(); // 0 = Minggu, 1 = Senin ... 6 = Sabtu
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  utcDate.setUTCDate(utcDate.getUTCDate() + diffToMonday);
+
+  const wy = utcDate.getUTCFullYear();
+  const wm = String(utcDate.getUTCMonth() + 1).padStart(2, '0');
+  const wd = String(utcDate.getUTCDate()).padStart(2, '0');
+  return `${wy}-${wm}-${wd}`;
+}
+
+function addDaysToDateStr(dateStr, days) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const utcDate = new Date(Date.UTC(y, m - 1, d + days));
+  const wy = utcDate.getUTCFullYear();
+  const wm = String(utcDate.getUTCMonth() + 1).padStart(2, '0');
+  const wd = String(utcDate.getUTCDate()).padStart(2, '0');
+  return `${wy}-${wm}-${wd}`;
 }
 
 async function loginAdmin(req, res) {
-  if (!req.body || typeof req.body !== 'object') {
-    return res.status(400).json({
-      message: 'Body request harus berupa JSON dengan header Content-Type: application/json',
-    });
-  }
-
   const { username, password } = req.body;
 
   if (!username || !password) {
@@ -120,20 +109,26 @@ async function loginAdmin(req, res) {
   }
 
   try {
-    const [rows] = await db.query('SELECT * FROM admins WHERE username = ?', [username.trim()]);
-    if (rows.length === 0) {
+    const [admins] = await db.query(
+      'SELECT id, username, password_hash, name FROM admins WHERE username = ? LIMIT 1',
+      [String(username).trim()]
+    );
+
+    if (admins.length === 0) {
       return res.status(401).json({ message: 'Username atau password salah' });
     }
 
-    const admin = rows[0];
-    const isMatch = await bcrypt.compare(password, admin.password_hash);
-    if (!isMatch) {
+    const admin = admins[0];
+    const isValid = await bcrypt.compare(String(password), admin.password_hash);
+
+    if (!isValid) {
       return res.status(401).json({ message: 'Username atau password salah' });
     }
 
+    const secret = process.env.JWT_SECRET || 'seblak_secret_key_change_me';
     const token = jwt.sign(
       { id: admin.id, username: admin.username, name: admin.name },
-      process.env.JWT_SECRET,
+      secret,
       { expiresIn: '12h' }
     );
 
@@ -148,188 +143,249 @@ async function loginAdmin(req, res) {
     });
   } catch (error) {
     console.error('loginAdmin error:', error);
-    res.status(500).json({ message: 'Gagal memproses login' });
+    res.status(500).json({ message: 'Terjadi kesalahan saat login' });
   }
 }
 
 async function getAllOrders(req, res) {
-  const { status } = req.query;
+  const statusFilter = req.query.status ? String(req.query.status).toUpperCase() : null;
 
   try {
     let query = `
-      SELECT id, order_code, customer_name, customer_phone, order_type,
-             table_or_address, order_note, total_price,
-             payment_method, payment_status, payment_proof_url,
+      SELECT id, order_code, customer_name, customer_phone, order_type, table_or_address,
+             order_note, total_price, payment_method, payment_status, payment_proof_url,
              status, admin_note, created_at, updated_at
       FROM orders
     `;
     const params = [];
 
-    if (status && status !== 'ALL') {
+    if (statusFilter && VALID_STATUSES.includes(statusFilter)) {
       query += ' WHERE status = ?';
-      params.push(status);
+      params.push(statusFilter);
     }
 
     query += ' ORDER BY created_at DESC';
 
     const [orders] = await db.query(query, params);
 
-    if (orders.length > 0) {
-      const orderIds = orders.map((o) => o.id);
-      const [items] = await db.query(
-        `SELECT oi.id, oi.order_id, oi.broth_type, oi.spicy_level, oi.item_note,
-                oi.quantity, oi.unit_price, oi.subtotal, oi.toppings_snapshot, m.name AS menu_name
-         FROM order_items oi
-         JOIN menus m ON oi.menu_id = m.id
-         WHERE oi.order_id IN (?)`,
-        [orderIds]
-      );
-
-      const itemsByOrder = new Map();
-      for (const item of items) {
-        if (!itemsByOrder.has(item.order_id)) {
-          itemsByOrder.set(item.order_id, []);
-        }
-        itemsByOrder.get(item.order_id).push(item);
-      }
-
-      for (const ord of orders) {
-        ord.items = itemsByOrder.get(ord.id) || [];
-      }
+    if (orders.length === 0) {
+      return res.json({ orders: [] });
     }
 
-    res.json({ orders });
+    const orderIds = orders.map((o) => o.id);
+    const placeholders = orderIds.map(() => '?').join(',');
+
+    const [items] = await db.query(
+      `SELECT oi.id, oi.order_id, oi.broth_type, oi.spicy_level, oi.item_note,
+              oi.quantity, oi.unit_price, oi.subtotal, oi.toppings_snapshot, m.name AS menu_name
+       FROM order_items oi
+       JOIN menus m ON oi.menu_id = m.id
+       WHERE oi.order_id IN (${placeholders})
+       ORDER BY oi.id ASC`,
+      orderIds
+    );
+
+    const itemsByOrderId = new Map();
+    for (const item of items) {
+      if (!itemsByOrderId.has(item.order_id)) {
+        itemsByOrderId.set(item.order_id, []);
+      }
+      itemsByOrderId.get(item.order_id).push(item);
+    }
+
+    const formatted = orders.map((o) => ({
+      ...o,
+      items: itemsByOrderId.get(o.id) || [],
+    }));
+
+    res.json({ orders: formatted });
   } catch (error) {
     console.error('getAllOrders error:', error);
-    res.status(500).json({ message: 'Gagal memuat daftar pesanan' });
+    res.status(500).json({ message: 'Gagal mengambil daftar pesanan' });
+  }
+}
+
+async function getRevenueRecap(req, res) {
+  try {
+    const period = ['daily', 'weekly', 'monthly', 'yearly'].includes(
+      String(req.query.period || '').toLowerCase()
+    )
+      ? String(req.query.period).toLowerCase()
+      : 'daily';
+
+    const onlyPaid = String(req.query.onlyPaid || 'false').toLowerCase() === 'true';
+
+    const sql = onlyPaid
+      ? `SELECT id, order_code, total_price, payment_method, payment_status, created_at, updated_at
+         FROM orders
+         WHERE status = 'COMPLETED' AND payment_status = 'PAID'
+         ORDER BY COALESCE(updated_at, created_at) DESC`
+      : `SELECT id, order_code, total_price, payment_method, payment_status, created_at, updated_at
+         FROM orders
+         WHERE status = 'COMPLETED'
+         ORDER BY COALESCE(updated_at, created_at) DESC`;
+
+    const [rows] = await db.query(sql);
+
+    const bucketMap = new Map();
+    const byPayment = {
+      CASH: { count: 0, revenue: 0 },
+      QRIS: { count: 0, revenue: 0 },
+      EWALLET: { count: 0, revenue: 0 },
+      BANK_TRANSFER: { count: 0, revenue: 0 },
+    };
+
+    let totalRevenue = 0;
+    let totalOrders = 0;
+
+    for (const row of rows) {
+      const amount = Number(row.total_price || 0);
+      totalRevenue += amount;
+      totalOrders += 1;
+
+      const pm = String(row.payment_method || 'CASH').toUpperCase();
+      if (!byPayment[pm]) {
+        byPayment[pm] = { count: 0, revenue: 0 };
+      }
+      byPayment[pm].count += 1;
+      byPayment[pm].revenue += amount;
+
+      const refDate = row.updated_at || row.created_at;
+      const { year, month, dateStr } = toJakartaDateParts(refDate);
+
+      let key = dateStr;
+      let label = dateStr;
+      let sortKey = dateStr;
+
+      if (period === 'weekly') {
+        const mondayStr = getMondayDateStr(dateStr);
+        const sundayStr = addDaysToDateStr(mondayStr, 6);
+        key = mondayStr;
+        label = `${mondayStr} s/d ${sundayStr}`;
+        sortKey = mondayStr;
+      } else if (period === 'monthly') {
+        const mm = String(month).padStart(2, '0');
+        key = `${year}-${mm}`;
+        label = `${year}-${mm}`;
+        sortKey = `${year}-${mm}`;
+      } else if (period === 'yearly') {
+        key = `${year}`;
+        label = `Tahun ${year}`;
+        sortKey = `${year}`;
+      }
+
+      if (!bucketMap.has(key)) {
+        bucketMap.set(key, {
+          key,
+          label,
+          sortKey,
+          orderCount: 0,
+          revenue: 0,
+        });
+      }
+
+      const bucket = bucketMap.get(key);
+      bucket.orderCount += 1;
+      bucket.revenue += amount;
+    }
+
+    const breakdown = Array.from(bucketMap.values()).sort((a, b) =>
+      b.sortKey.localeCompare(a.sortKey)
+    );
+
+    return res.json({
+      period,
+      onlyPaid,
+      summary: {
+        totalRevenue,
+        totalOrders,
+        averageOrderValue: totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0,
+      },
+      byPayment,
+      breakdown,
+    });
+  } catch (error) {
+    console.error('getRevenueRecap error:', error);
+    return res.status(500).json({ message: 'Gagal memuat rekap pemasukan' });
   }
 }
 
 async function updateOrderStatus(req, res) {
-  if (!req.body || typeof req.body !== 'object') {
-    return res.status(400).json({
-      message: 'Body request harus berupa JSON dengan header Content-Type: application/json',
-    });
-  }
-
   const orderId = Number(req.params.id);
   const { status, admin_note } = req.body;
-
-  const allowedStatuses = ['PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
-  if (!allowedStatuses.includes(status)) {
-    return res.status(400).json({ message: 'Status pesanan tidak valid' });
-  }
-
-  const connection = await db.getConnection();
-
-  try {
-    await connection.beginTransaction();
-
-    const [existingRows] = await connection.query(
-      'SELECT id, status FROM orders WHERE id = ? FOR UPDATE',
-      [orderId]
-    );
-
-    if (existingRows.length === 0) {
-      await connection.rollback();
-      return res.status(404).json({ message: 'Pesanan tidak ditemukan' });
-    }
-
-    const previousStatus = existingRows[0].status;
-
-    const [result] = await connection.query(
-      `UPDATE orders
-       SET status = ?, admin_note = COALESCE(?, admin_note)
-       WHERE id = ?`,
-      [status, admin_note !== undefined ? String(admin_note).trim() : null, orderId]
-    );
-
-    if (result.affectedRows === 0) {
-      await connection.rollback();
-      return res.status(404).json({ message: 'Pesanan tidak ditemukan' });
-    }
-
-    if (status === 'CANCELLED' && previousStatus !== 'CANCELLED') {
-      const [orderItems] = await connection.query(
-        'SELECT quantity, toppings_snapshot FROM order_items WHERE order_id = ?',
-        [orderId]
-      );
-
-      const restoreMap = new Map();
-      for (const oi of orderItems) {
-        let tops = [];
-        try {
-          tops =
-            typeof oi.toppings_snapshot === 'string'
-              ? JSON.parse(oi.toppings_snapshot)
-              : oi.toppings_snapshot || [];
-        } catch {
-          tops = [];
-        }
-
-        for (const t of tops) {
-          const tId = Number(t.id);
-          const tQty = Number(t.quantity || 1) * Number(oi.quantity || 1);
-          if (tId > 0 && tQty > 0) {
-            restoreMap.set(tId, (restoreMap.get(tId) || 0) + tQty);
-          }
-        }
-      }
-
-      for (const [tId, restoreQty] of restoreMap.entries()) {
-        await connection.query(
-          `UPDATE toppings
-           SET stock = stock + ?,
-               is_available = TRUE
-           WHERE id = ?`,
-          [restoreQty, tId]
-        );
-      }
-    }
-
-    await connection.commit();
-    res.json({ message: 'Status pesanan berhasil diperbarui' });
-  } catch (error) {
-    await connection.rollback();
-    console.error('updateOrderStatus error:', error);
-    res.status(500).json({ message: 'Gagal memperbarui status pesanan' });
-  } finally {
-    connection.release();
-  }
-}
-
-async function updateOrderPaymentStatus(req, res) {
-  if (!req.body || typeof req.body !== 'object') {
-    return res.status(400).json({
-      message: 'Body request harus berupa JSON dengan header Content-Type: application/json',
-    });
-  }
-
-  const orderId = Number(req.params.id);
-  const { payment_status } = req.body;
-  const allowed = ['UNPAID', 'WAITING_VERIFICATION', 'PAID', 'REJECTED'];
 
   if (!Number.isInteger(orderId) || orderId <= 0) {
     return res.status(400).json({ message: 'ID pesanan tidak valid' });
   }
 
-  if (!allowed.includes(payment_status)) {
-    return res.status(400).json({ message: 'Status pembayaran tidak valid' });
+  const normalizedStatus = String(status || '').toUpperCase();
+  if (!VALID_STATUSES.includes(normalizedStatus)) {
+    return res.status(400).json({
+      message: `Status tidak valid. Pilihan: ${VALID_STATUSES.join(', ')}`,
+    });
   }
 
   try {
-    const [result] = await db.query(
-      'UPDATE orders SET payment_status = ? WHERE id = ?',
-      [payment_status, orderId]
-    );
-
-    if (result.affectedRows === 0) {
+    const [existing] = await db.query('SELECT id, admin_note FROM orders WHERE id = ?', [orderId]);
+    if (existing.length === 0) {
       return res.status(404).json({ message: 'Pesanan tidak ditemukan' });
     }
 
+    const nextNote =
+      admin_note !== undefined ? String(admin_note).trim() || null : existing[0].admin_note;
+
+    await db.query(
+      'UPDATE orders SET status = ?, admin_note = ? WHERE id = ?',
+      [normalizedStatus, nextNote, orderId]
+    );
+
+    res.json({
+      message: 'Status pesanan diperbarui',
+      order: {
+        id: orderId,
+        status: normalizedStatus,
+        admin_note: nextNote,
+      },
+    });
+  } catch (error) {
+    console.error('updateOrderStatus error:', error);
+    res.status(500).json({ message: 'Gagal memperbarui status pesanan' });
+  }
+}
+
+async function updateOrderPaymentStatus(req, res) {
+  const orderId = Number(req.params.id);
+  const rawPaymentStatus = req.body.payment_status ?? req.body.paymentStatus;
+
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    return res.status(400).json({ message: 'ID pesanan tidak valid' });
+  }
+
+  const normalizedPaymentStatus = String(rawPaymentStatus || '').toUpperCase();
+  if (!VALID_PAYMENT_STATUSES.includes(normalizedPaymentStatus)) {
+    return res.status(400).json({
+      message: `Status pembayaran tidak valid. Pilihan: ${VALID_PAYMENT_STATUSES.join(', ')}`,
+    });
+  }
+
+  try {
+    const [existing] = await db.query('SELECT id, order_code FROM orders WHERE id = ?', [orderId]);
+    if (existing.length === 0) {
+      return res.status(404).json({ message: 'Pesanan tidak ditemukan' });
+    }
+
+    await db.query(
+      'UPDATE orders SET payment_status = ? WHERE id = ?',
+      [normalizedPaymentStatus, orderId]
+    );
+
     return res.json({
-      message: 'Status pembayaran berhasil diperbarui',
-      payment_status,
+      message: 'Status pembayaran pesanan diperbarui',
+      order: {
+        id: orderId,
+        order_code: existing[0].order_code,
+        payment_status: normalizedPaymentStatus,
+      },
     });
   } catch (error) {
     console.error('updateOrderPaymentStatus error:', error);
@@ -339,8 +395,12 @@ async function updateOrderPaymentStatus(req, res) {
 
 async function getAdminCatalog(req, res) {
   try {
-    const [menus] = await db.query('SELECT * FROM menus ORDER BY id ASC');
-    const [toppings] = await db.query('SELECT * FROM toppings ORDER BY id ASC');
+    const [menus] = await db.query(
+      'SELECT id, name, description, base_price, image_url, is_available FROM menus ORDER BY id ASC'
+    );
+    const [toppings] = await db.query(
+      'SELECT id, name, category, price, stock, daily_stock, image_url, is_available FROM toppings ORDER BY id ASC'
+    );
     res.json({ menus, toppings });
   } catch (error) {
     console.error('getAdminCatalog error:', error);
@@ -349,113 +409,123 @@ async function getAdminCatalog(req, res) {
 }
 
 async function createMenu(req, res) {
-  if (!req.body || typeof req.body !== 'object') {
-    return res.status(400).json({ message: 'Body request tidak valid' });
-  }
-
   const { name, description = '', base_price } = req.body;
-  const price = Number(base_price);
+  const priceNum = Number(base_price);
 
-  if (!name || !Number.isInteger(price) || price < 0) {
-    return res.status(400).json({ message: 'Nama dan harga dasar menu wajib valid' });
+  if (!name || !String(name).trim() || Number.isNaN(priceNum) || priceNum < 0) {
+    return res.status(400).json({ message: 'Nama menu dan harga dasar (>= 0) wajib diisi' });
   }
 
   try {
-    const imageUrl = req.file ? await saveUploadedImage(req.file, 'warung-seblak/menus') : null;
+    const imageUrl = await saveUploadedImage(req.file, 'warung-seblak/menus');
     const [result] = await db.query(
       'INSERT INTO menus (name, description, base_price, image_url, is_available) VALUES (?, ?, ?, ?, TRUE)',
-      [String(name).trim(), String(description).trim(), price, imageUrl]
+      [String(name).trim(), String(description).trim() || null, priceNum, imageUrl]
     );
+
     res.status(201).json({
       message: 'Menu berhasil ditambahkan',
-      id: result.insertId,
-      image_url: imageUrl,
+      menu: {
+        id: result.insertId,
+        name: String(name).trim(),
+        description: String(description).trim() || null,
+        base_price: priceNum,
+        image_url: imageUrl,
+        is_available: true,
+      },
     });
   } catch (error) {
     console.error('createMenu error:', error);
-    res.status(500).json({ message: 'Gagal menambahkan menu' });
+    res.status(500).json({ message: error.message || 'Gagal menambah menu' });
   }
 }
 
 async function updateMenu(req, res) {
-  const menuId = Number(req.params.id);
-  if (!req.body || typeof req.body !== 'object') {
-    return res.status(400).json({ message: 'Body request tidak valid' });
+  const id = Number(req.params.id);
+  const { name, description = '', base_price } = req.body;
+  const priceNum = Number(base_price);
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'ID menu tidak valid' });
   }
 
-  const { name, description, base_price, is_available } = req.body;
-  const price = Number(base_price);
-
-  if (!name || !String(name).trim() || !Number.isInteger(price) || price < 0) {
-    return res.status(400).json({ message: 'Nama dan harga dasar menu wajib valid' });
+  if (!name || !String(name).trim() || Number.isNaN(priceNum) || priceNum < 0) {
+    return res.status(400).json({ message: 'Nama menu dan harga dasar (>= 0) wajib diisi' });
   }
 
   try {
-    const [rows] = await db.query('SELECT id, image_url, is_available FROM menus WHERE id = ?', [menuId]);
-    if (rows.length === 0) {
+    const [existing] = await db.query('SELECT id, image_url FROM menus WHERE id = ?', [id]);
+    if (existing.length === 0) {
       return res.status(404).json({ message: 'Menu tidak ditemukan' });
     }
 
-    const existing = rows[0];
-    let nextImageUrl = existing.image_url;
+    let imageUrl = existing[0].image_url;
     if (req.file) {
-      nextImageUrl = await saveUploadedImage(req.file, 'warung-seblak/menus');
-      await deleteUploadedFile(existing.image_url);
+      imageUrl = await saveUploadedImage(req.file, 'warung-seblak/menus');
     }
 
-    const nextAvailable =
-      is_available !== undefined
-        ? Boolean(Number(is_available) || is_available === true || is_available === 'true')
-        : existing.is_available;
-
     await db.query(
-      `UPDATE menus
-       SET name = ?, description = ?, base_price = ?, image_url = ?, is_available = ?
-       WHERE id = ?`,
-      [
-        String(name).trim(),
-        description !== undefined ? String(description).trim() : '',
-        price,
-        nextImageUrl,
-        nextAvailable,
-        menuId,
-      ]
+      'UPDATE menus SET name = ?, description = ?, base_price = ?, image_url = ? WHERE id = ?',
+      [String(name).trim(), String(description).trim() || null, priceNum, imageUrl, id]
     );
 
-    res.json({ message: 'Menu berhasil diperbarui' });
+    res.json({
+      message: 'Menu berhasil diperbarui',
+      menu: {
+        id,
+        name: String(name).trim(),
+        description: String(description).trim() || null,
+        base_price: priceNum,
+        image_url: imageUrl,
+      },
+    });
   } catch (error) {
     console.error('updateMenu error:', error);
-    res.status(500).json({ message: 'Gagal memperbarui menu' });
+    res.status(500).json({ message: error.message || 'Gagal memperbarui menu' });
   }
 }
 
 async function deleteMenu(req, res) {
-  const menuId = Number(req.params.id);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'ID menu tidak valid' });
+  }
+
   try {
-    const [rows] = await db.query('SELECT id, image_url FROM menus WHERE id = ?', [menuId]);
-    if (rows.length === 0) {
+    const [existing] = await db.query('SELECT id FROM menus WHERE id = ?', [id]);
+    if (existing.length === 0) {
       return res.status(404).json({ message: 'Menu tidak ditemukan' });
     }
 
-    await db.query('DELETE FROM menus WHERE id = ?', [menuId]);
-    await deleteUploadedFile(rows[0].image_url);
+    await db.query('DELETE FROM menus WHERE id = ?', [id]);
     res.json({ message: 'Menu berhasil dihapus' });
   } catch (error) {
     console.error('deleteMenu error:', error);
-    if (error.code === 'ER_ROW_IS_REFERENCED_2') {
-      return res.status(400).json({
-        message: 'Menu tidak bisa dihapus karena sudah tercatat pada riwayat pesanan. Nonaktifkan saja statusnya.',
-      });
-    }
-    res.status(500).json({ message: 'Gagal menghapus menu' });
+    res.status(500).json({
+      message: 'Gagal menghapus menu (pastikan menu tidak sedang dipakai riwayat pesanan)',
+    });
   }
 }
 
 async function toggleMenuAvailability(req, res) {
-  const menuId = Number(req.params.id);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'ID menu tidak valid' });
+  }
+
   try {
-    await db.query('UPDATE menus SET is_available = NOT is_available WHERE id = ?', [menuId]);
-    res.json({ message: 'Status ketersediaan menu diperbarui' });
+    const [rows] = await db.query('SELECT id, is_available FROM menus WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Menu tidak ditemukan' });
+    }
+
+    const nextAvail = !rows[0].is_available;
+    await db.query('UPDATE menus SET is_available = ? WHERE id = ?', [nextAvail, id]);
+
+    res.json({
+      message: 'Ketersediaan menu diperbarui',
+      menu: { id, is_available: nextAvail },
+    });
   } catch (error) {
     console.error('toggleMenuAvailability error:', error);
     res.status(500).json({ message: 'Gagal mengubah status menu' });
@@ -463,130 +533,189 @@ async function toggleMenuAvailability(req, res) {
 }
 
 async function createTopping(req, res) {
-  if (!req.body || typeof req.body !== 'object') {
-    return res.status(400).json({ message: 'Body request tidak valid' });
+  const { name, category = 'umum', price, stock = 0, daily_stock } = req.body;
+  const priceNum = Number(price);
+  const stockNum = Number(stock);
+  const dailyStockNum =
+    daily_stock !== undefined && daily_stock !== '' ? Number(daily_stock) : stockNum;
+
+  if (!name || !String(name).trim() || Number.isNaN(priceNum) || priceNum < 0) {
+    return res.status(400).json({ message: 'Nama bahan dan harga (>= 0) wajib diisi' });
   }
 
-  const { name, category = 'umum', price, stock, daily_stock } = req.body;
-  const numPrice = Number(price);
-  const hasStockInput = stock !== undefined && stock !== '';
-  const hasDailyInput = daily_stock !== undefined && daily_stock !== '';
-  const numStock = hasStockInput ? Math.max(0, Math.floor(Number(stock) || 0)) : 0;
-  const numDaily = hasDailyInput ? Math.max(0, Math.floor(Number(daily_stock) || 0)) : numStock;
-
-  if (!name || !String(name).trim() || !Number.isInteger(numPrice) || numPrice < 0) {
-    return res.status(400).json({ message: 'Nama dan harga bahan wajib valid' });
+  if (Number.isNaN(stockNum) || stockNum < 0 || Number.isNaN(dailyStockNum) || dailyStockNum < 0) {
+    return res.status(400).json({ message: 'Stok awal dan stok harian harus berupa angka >= 0' });
   }
 
-  if (!Number.isFinite(numStock) || !Number.isFinite(numDaily)) {
-    return res.status(400).json({ message: 'Angka stok tidak valid' });
-  }
+  const finalStock = Math.floor(stockNum);
+  const finalDailyStock = Math.floor(dailyStockNum);
 
   try {
-    const imageUrl = req.file ? await saveUploadedImage(req.file, 'warung-seblak/toppings') : null;
+    const imageUrl = await saveUploadedImage(req.file, 'warung-seblak/toppings');
+    const isAvail = finalStock > 0;
+
     const [result] = await db.query(
       'INSERT INTO toppings (name, category, price, stock, daily_stock, image_url, is_available) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [
         String(name).trim(),
-        String(category || 'umum').trim(),
-        numPrice,
-        numStock,
-        numDaily,
+        String(category).trim() || 'umum',
+        priceNum,
+        finalStock,
+        finalDailyStock,
         imageUrl,
-        numStock > 0,
+        isAvail,
       ]
     );
+
     res.status(201).json({
-      message: 'Bahan berhasil ditambahkan',
-      id: result.insertId,
-      image_url: imageUrl,
+      message: 'Bahan/topping berhasil ditambahkan',
+      topping: {
+        id: result.insertId,
+        name: String(name).trim(),
+        category: String(category).trim() || 'umum',
+        price: priceNum,
+        stock: finalStock,
+        daily_stock: finalDailyStock,
+        image_url: imageUrl,
+        is_available: isAvail,
+      },
     });
   } catch (error) {
     console.error('createTopping error:', error);
-    res.status(500).json({ message: 'Gagal menambahkan bahan' });
+    res.status(500).json({ message: error.message || 'Gagal menambah bahan/topping' });
   }
 }
 
 async function updateTopping(req, res) {
-  const toppingId = Number(req.params.id);
-  if (!req.body || typeof req.body !== 'object') {
-    return res.status(400).json({ message: 'Body request tidak valid' });
+  const id = Number(req.params.id);
+  const { name, category = 'umum', price, stock, daily_stock } = req.body;
+  const priceNum = Number(price);
+  const stockNum = Number(stock);
+  const dailyStockNum =
+    daily_stock !== undefined && daily_stock !== '' ? Number(daily_stock) : stockNum;
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'ID bahan tidak valid' });
   }
 
-  const { name, category, price, stock, daily_stock } = req.body;
-  const numPrice = Number(price);
-  const numStock = Math.max(0, Math.floor(Number(stock)));
-  const numDaily =
-    daily_stock !== undefined && daily_stock !== ''
-      ? Math.max(0, Math.floor(Number(daily_stock)))
-      : numStock;
-
-  if (!name || !String(name).trim() || !Number.isInteger(numPrice) || numPrice < 0) {
-    return res.status(400).json({ message: 'Nama dan harga bahan wajib valid' });
+  if (!name || !String(name).trim() || Number.isNaN(priceNum) || priceNum < 0) {
+    return res.status(400).json({ message: 'Nama bahan dan harga (>= 0) wajib diisi' });
   }
 
-  if (!Number.isFinite(numStock) || !Number.isFinite(numDaily)) {
-    return res.status(400).json({ message: 'Angka stok tidak valid' });
+  if (Number.isNaN(stockNum) || stockNum < 0 || Number.isNaN(dailyStockNum) || dailyStockNum < 0) {
+    return res.status(400).json({ message: 'Stok harus berupa angka >= 0' });
   }
+
+  const finalStock = Math.floor(stockNum);
+  const finalDailyStock = Math.floor(dailyStockNum);
 
   try {
-    const [rows] = await db.query('SELECT id, image_url FROM toppings WHERE id = ?', [toppingId]);
-    if (rows.length === 0) {
+    const [existing] = await db.query('SELECT id, image_url FROM toppings WHERE id = ?', [id]);
+    if (existing.length === 0) {
       return res.status(404).json({ message: 'Bahan tidak ditemukan' });
     }
 
-    const existing = rows[0];
-    let nextImageUrl = existing.image_url;
+    let imageUrl = existing[0].image_url;
     if (req.file) {
-      nextImageUrl = await saveUploadedImage(req.file, 'warung-seblak/toppings');
-      await deleteUploadedFile(existing.image_url);
+      imageUrl = await saveUploadedImage(req.file, 'warung-seblak/toppings');
     }
 
+    const isAvail = finalStock > 0;
+
     await db.query(
-      `UPDATE toppings
-       SET name = ?, category = ?, price = ?, stock = ?, daily_stock = ?, image_url = ?, is_available = ?
-       WHERE id = ?`,
+      'UPDATE toppings SET name = ?, category = ?, price = ?, stock = ?, daily_stock = ?, image_url = ?, is_available = ? WHERE id = ?',
       [
         String(name).trim(),
-        String(category || 'umum').trim(),
-        numPrice,
-        numStock,
-        numDaily,
-        nextImageUrl,
-        numStock > 0,
-        toppingId,
+        String(category).trim() || 'umum',
+        priceNum,
+        finalStock,
+        finalDailyStock,
+        imageUrl,
+        isAvail,
+        id,
       ]
     );
 
-    res.json({ message: 'Bahan berhasil diperbarui' });
+    res.json({
+      message: 'Bahan prasmanan berhasil diperbarui',
+      topping: {
+        id,
+        name: String(name).trim(),
+        category: String(category).trim() || 'umum',
+        price: priceNum,
+        stock: finalStock,
+        daily_stock: finalDailyStock,
+        image_url: imageUrl,
+        is_available: isAvail,
+      },
+    });
   } catch (error) {
     console.error('updateTopping error:', error);
-    res.status(500).json({ message: 'Gagal memperbarui bahan' });
+    res.status(500).json({ message: error.message || 'Gagal memperbarui bahan prasmanan' });
   }
 }
 
 async function deleteTopping(req, res) {
-  const toppingId = Number(req.params.id);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'ID bahan tidak valid' });
+  }
+
   try {
-    const [rows] = await db.query('SELECT id, image_url FROM toppings WHERE id = ?', [toppingId]);
-    if (rows.length === 0) {
+    const [existing] = await db.query('SELECT id FROM toppings WHERE id = ?', [id]);
+    if (existing.length === 0) {
       return res.status(404).json({ message: 'Bahan tidak ditemukan' });
     }
 
-    await db.query('DELETE FROM toppings WHERE id = ?', [toppingId]);
-    await deleteUploadedFile(rows[0].image_url);
-    res.json({ message: 'Bahan berhasil dihapus' });
+    await db.query('DELETE FROM toppings WHERE id = ?', [id]);
+    res.json({ message: 'Bahan prasmanan berhasil dihapus' });
   } catch (error) {
     console.error('deleteTopping error:', error);
-    res.status(500).json({ message: 'Gagal menghapus bahan' });
+    res.status(500).json({ message: 'Gagal menghapus bahan prasmanan' });
   }
 }
 
 async function toggleToppingAvailability(req, res) {
-  const toppingId = Number(req.params.id);
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'ID topping tidak valid' });
+  }
+
   try {
-    await db.query('UPDATE toppings SET is_available = NOT is_available WHERE id = ?', [toppingId]);
-    res.json({ message: 'Status ketersediaan topping diperbarui' });
+    const [rows] = await db.query('SELECT id, stock, daily_stock, is_available FROM toppings WHERE id = ?', [
+      id,
+    ]);
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Topping tidak ditemukan' });
+    }
+
+    const current = rows[0];
+    const currentlyAvailable = Boolean(current.is_available) && Number(current.stock) > 0;
+
+    if (currentlyAvailable) {
+      await db.query('UPDATE toppings SET is_available = FALSE WHERE id = ?', [id]);
+      return res.json({
+        message: 'Ketersediaan topping diubah menjadi habis',
+        topping: { id, stock: Number(current.stock), is_available: false },
+      });
+    } else {
+      const restoredStock =
+        Number(current.stock) > 0
+          ? Number(current.stock)
+          : Number(current.daily_stock) > 0
+            ? Number(current.daily_stock)
+            : 10;
+
+      await db.query('UPDATE toppings SET stock = ?, is_available = TRUE WHERE id = ?', [
+        restoredStock,
+        id,
+      ]);
+
+      return res.json({
+        message: `Topping diaktifkan kembali (stok: ${restoredStock})`,
+        topping: { id, stock: restoredStock, is_available: true },
+      });
+    }
   } catch (error) {
     console.error('toggleToppingAvailability error:', error);
     res.status(500).json({ message: 'Gagal mengubah status topping' });
@@ -594,53 +723,78 @@ async function toggleToppingAvailability(req, res) {
 }
 
 async function updateToppingStock(req, res) {
-  const toppingId = Number(req.params.id);
-  const { stock, daily_stock } = req.body || {};
+  const id = Number(req.params.id);
+  const { stock, daily_stock } = req.body;
+  const stockNum = Number(stock);
 
-  const parsedStock = Math.max(0, Math.floor(Number(stock)));
-  if (!Number.isFinite(parsedStock)) {
-    return res.status(400).json({ message: 'Angka stok tidak valid' });
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'ID topping tidak valid' });
   }
 
-  const parsedDaily =
-    daily_stock !== undefined && daily_stock !== ''
-      ? Math.max(0, Math.floor(Number(daily_stock)))
-      : null;
+  if (Number.isNaN(stockNum) || stockNum < 0) {
+    return res.status(400).json({ message: 'Stok harus berupa angka >= 0' });
+  }
+
+  const finalStock = Math.floor(stockNum);
+  const isAvail = finalStock > 0;
 
   try {
-    if (parsedDaily !== null && Number.isFinite(parsedDaily)) {
-      await db.query(
-        'UPDATE toppings SET stock = ?, daily_stock = ?, is_available = ? WHERE id = ?',
-        [parsedStock, parsedDaily, parsedStock > 0, toppingId]
-      );
-    } else {
-      await db.query(
-        'UPDATE toppings SET stock = ?, is_available = ? WHERE id = ?',
-        [parsedStock, parsedStock > 0, toppingId]
-      );
+    const [rows] = await db.query('SELECT id, daily_stock FROM toppings WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Topping tidak ditemukan' });
     }
-    res.json({ message: 'Stok bahan berhasil diperbarui' });
+
+    const finalDailyStock =
+      daily_stock !== undefined && daily_stock !== '' && !Number.isNaN(Number(daily_stock))
+        ? Math.max(0, Math.floor(Number(daily_stock)))
+        : Number(rows[0].daily_stock);
+
+    await db.query(
+      'UPDATE toppings SET stock = ?, daily_stock = ?, is_available = ? WHERE id = ?',
+      [finalStock, finalDailyStock, isAvail, id]
+    );
+
+    res.json({
+      message: 'Stok topping diperbarui',
+      topping: {
+        id,
+        stock: finalStock,
+        daily_stock: finalDailyStock,
+        is_available: isAvail,
+      },
+    });
   } catch (error) {
     console.error('updateToppingStock error:', error);
-    res.status(500).json({ message: 'Gagal memperbarui stok bahan' });
+    res.status(500).json({ message: 'Gagal memperbarui stok topping' });
   }
 }
 
 async function resetDailyToppingStocks(req, res) {
   try {
     await db.query(
-      'UPDATE toppings SET stock = daily_stock, is_available = (daily_stock > 0)'
+      `UPDATE toppings
+       SET stock = daily_stock,
+           is_available = IF(daily_stock > 0, TRUE, FALSE)`
     );
-    res.json({ message: 'Semua stok bahan berhasil di-reset ke kuota harian!' });
+
+    const [toppings] = await db.query(
+      'SELECT id, name, category, price, stock, daily_stock, image_url, is_available FROM toppings ORDER BY id ASC'
+    );
+
+    res.json({
+      message: 'Semua stok bahan prasmanan berhasil di-reset ke kuota harian',
+      toppings,
+    });
   } catch (error) {
     console.error('resetDailyToppingStocks error:', error);
-    res.status(500).json({ message: 'Gagal mereset stok harian' });
+    res.status(500).json({ message: 'Gagal me-reset stok harian' });
   }
 }
 
 module.exports = {
   loginAdmin,
   getAllOrders,
+  getRevenueRecap,
   updateOrderStatus,
   updateOrderPaymentStatus,
   getAdminCatalog,

@@ -10,6 +10,7 @@ const uploadImage = require('../middleware/uploadMiddleware');
 const {
   loginAdmin,
   getAllOrders,
+  getRevenueRecap,
   updateOrderStatus,
   updateOrderPaymentStatus,
   getAdminCatalog,
@@ -93,6 +94,7 @@ function normalizeWaNumber(raw) {
 router.post('/login', loginAdmin);
 
 router.get('/orders', verifyAdmin, getAllOrders);
+router.get('/recap', verifyAdmin, getRevenueRecap);
 router.patch('/orders/:id/status', verifyAdmin, updateOrderStatus);
 router.patch('/orders/:id/payment', verifyAdmin, updateOrderPaymentStatus);
 

@@ -13,6 +13,12 @@ import {
 const STATUS_FILTERS = ['ALL', 'PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
 const NEXT_STATUS_OPTIONS = ['PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
 const PAYMENT_STATUS_OPTIONS = ['UNPAID', 'WAITING_VERIFICATION', 'PAID', 'REJECTED'];
+const RECAP_PERIODS = [
+  { id: 'daily', label: 'Per Hari' },
+  { id: 'weekly', label: 'Per Minggu' },
+  { id: 'monthly', label: 'Per Bulan' },
+  { id: 'yearly', label: 'Per Tahun' },
+];
 const TOPPING_CATEGORIES = [
   'Kerupuk & Mie',
   'Ceker & Tulang',
@@ -84,6 +90,15 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // State Rekap Pemasukan
+  const [recapPeriod, setRecapPeriod] = useState('daily');
+  const [recapOnlyPaid, setRecapOnlyPaid] = useState(false);
+  const [recapData, setRecapData] = useState({
+    summary: { totalRevenue: 0, totalOrders: 0, averageOrderValue: 0 },
+    byPayment: {},
+    breakdown: [],
+  });
 
   // State Notifikasi Pesanan Baru
   const [soundEnabled, setSoundEnabled] = useState(() => {
@@ -160,13 +175,19 @@ export default function AdminDashboardPage() {
       }
       try {
         const data = await adminApi.getOrders(token, statusFilter);
-        const fetchedOrders = data.orders || [];
-        setOrders(fetchedOrders);
+        const rawOrders = data.orders || [];
+        // Pesanan yang sudah COMPLETED tidak ditampilkan di antrean aktif (filter ALL)
+        const visibleOrders =
+          statusFilter === 'ALL'
+            ? rawOrders.filter((o) => o.status !== 'COMPLETED')
+            : rawOrders;
+
+        setOrders(visibleOrders);
 
         if (statusFilter === 'ALL' || statusFilter === 'PENDING') {
-          const currentIds = new Set(fetchedOrders.map((o) => o.id));
+          const currentIds = new Set(visibleOrders.map((o) => o.id));
           if (knownOrderIdsRef.current !== null) {
-            const newlyArrived = fetchedOrders.filter(
+            const newlyArrived = visibleOrders.filter(
               (o) => !knownOrderIdsRef.current.has(o.id) && o.status === 'PENDING'
             );
             if (newlyArrived.length > 0) {
@@ -196,6 +217,24 @@ export default function AdminDashboardPage() {
     },
     [token, statusFilter, navigate]
   );
+
+  const loadRecap = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await adminApi.getRecap(token, recapPeriod, recapOnlyPaid);
+      setRecapData({
+        summary: data.summary || { totalRevenue: 0, totalOrders: 0, averageOrderValue: 0 },
+        byPayment: data.byPayment || {},
+        breakdown: data.breakdown || [],
+      });
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal memuat rekap pemasukan');
+    } finally {
+      setLoading(false);
+    }
+  }, [token, recapPeriod, recapOnlyPaid]);
 
   useEffect(() => {
     if (!token) return undefined;
@@ -260,19 +299,27 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     if (tab === 'orders') {
       loadOrders();
+    } else if (tab === 'recap') {
+      loadRecap();
     } else if (tab === 'catalog') {
       loadCatalog();
     } else if (tab === 'payment') {
       loadPaymentSettings();
     }
-  }, [tab, loadOrders, loadCatalog, loadPaymentSettings]);
+  }, [tab, loadOrders, loadRecap, loadCatalog, loadPaymentSettings]);
 
   async function handleStatusChange(orderId, nextStatus) {
     setFeedback('');
     setErrorMsg('');
     try {
       await adminApi.updateOrderStatus(token, orderId, { status: nextStatus });
-      setFeedback(`Status pesanan #${orderId} diubah menjadi ${formatStatus(nextStatus).label}`);
+      if (nextStatus === 'COMPLETED') {
+        setFeedback(
+          `Pesanan #${orderId} selesai dan dipindahkan ke Rekap Pemasukan.`
+        );
+      } else {
+        setFeedback(`Status pesanan #${orderId} diubah menjadi ${formatStatus(nextStatus).label}`);
+      }
       loadOrders();
     } catch (err) {
       setErrorMsg(err.message);
@@ -545,7 +592,7 @@ export default function AdminDashboardPage() {
         <div>
           <h1 className="text-xl font-extrabold text-zinc-900 sm:text-2xl">Dashboard Admin</h1>
           <p className="text-xs text-zinc-500">
-            Kelola antrean pesanan, paket mangkuk, stok bahan, dan metode pembayaran
+            Kelola antrean aktif, rekap pemasukan, paket mangkuk, stok bahan, dan pembayaran
           </p>
         </div>
 
@@ -587,6 +634,19 @@ export default function AdminDashboardPage() {
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('recap')}
+            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
+              tab === 'recap'
+                ? 'bg-orange-600 text-white'
+                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            Rekap Pemasukan
+          </button>
+
           <button
             type="button"
             onClick={() => setTab('catalog')}
@@ -598,6 +658,7 @@ export default function AdminDashboardPage() {
           >
             Menu &amp; Stok
           </button>
+
           <button
             type="button"
             onClick={() => setTab('payment')}
@@ -609,6 +670,7 @@ export default function AdminDashboardPage() {
           >
             Pembayaran
           </button>
+
           <button
             type="button"
             onClick={handleLogout}
@@ -687,7 +749,7 @@ export default function AdminDashboardPage() {
                       : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
                   }`}
                 >
-                  {st === 'ALL' ? 'Semua' : formatStatus(st).label}
+                  {st === 'ALL' ? 'Antrean Aktif' : formatStatus(st).label}
                 </button>
               ))}
             </div>
@@ -707,7 +769,9 @@ export default function AdminDashboardPage() {
             <p className="py-10 text-center text-sm text-zinc-500">Memuat pesanan...</p>
           ) : orders.length === 0 ? (
             <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500">
-              Belum ada pesanan pada filter ini.
+              {statusFilter === 'ALL'
+                ? 'Tidak ada pesanan aktif di antrean. Pesanan selesai otomatis masuk ke Rekap Pemasukan.'
+                : 'Belum ada pesanan pada filter ini.'}
             </div>
           ) : (
             <div className="space-y-4">
@@ -787,12 +851,7 @@ export default function AdminDashboardPage() {
 
                     {proofUrl && (
                       <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200/80 bg-amber-50/50 p-3 text-xs">
-                        <a
-                          href={proofUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="shrink-0"
-                        >
+                        <a href={proofUrl} target="_blank" rel="noreferrer" className="shrink-0">
                           <img
                             src={proofUrl}
                             alt={`Bukti bayar ${ord.order_code}`}
@@ -861,6 +920,148 @@ export default function AdminDashboardPage() {
                 );
               })}
             </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'recap' && (
+        <section className="mt-5 space-y-5 sm:mt-6">
+          <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {RECAP_PERIODS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setRecapPeriod(p.id)}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                    recapPeriod === p.id
+                      ? 'bg-orange-600 text-white'
+                      : 'border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-zinc-700">
+                <input
+                  type="checkbox"
+                  checked={recapOnlyPaid}
+                  onChange={(e) => setRecapOnlyPaid(e.target.checked)}
+                  className="h-4 w-4 accent-orange-600"
+                />
+                <span>Hanya yang sudah Lunas (PAID)</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={loadRecap}
+                className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+              >
+                Refresh Rekap
+              </button>
+            </div>
+          </div>
+
+          {loading ? (
+            <p className="py-10 text-center text-sm text-zinc-500">Memuat rekap pemasukan...</p>
+          ) : (
+            <>
+              {/* Ringkasan Total */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs">
+                  <p className="text-xs font-medium text-zinc-500">Total Pemasukan</p>
+                  <p className="mt-1 text-xl font-extrabold text-emerald-700 sm:text-2xl">
+                    {formatRupiah(recapData.summary?.totalRevenue || 0)}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs">
+                  <p className="text-xs font-medium text-zinc-500">Pesanan Selesai</p>
+                  <p className="mt-1 text-xl font-extrabold text-zinc-900 sm:text-2xl">
+                    {recapData.summary?.totalOrders || 0} order
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs">
+                  <p className="text-xs font-medium text-zinc-500">Rata-rata per Order</p>
+                  <p className="mt-1 text-xl font-extrabold text-zinc-900 sm:text-2xl">
+                    {formatRupiah(recapData.summary?.averageOrderValue || 0)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Rincian Metode Pembayaran */}
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+                <h2 className="text-sm font-bold text-zinc-900">
+                  Ringkasan per Metode Pembayaran
+                </h2>
+                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {Object.keys(PAYMENT_METHOD_LABELS).map((methodKey) => {
+                    const stats = recapData.byPayment?.[methodKey] || { count: 0, revenue: 0 };
+                    return (
+                      <div
+                        key={methodKey}
+                        className="rounded-xl border border-zinc-100 bg-zinc-50 p-3 text-xs"
+                      >
+                        <p className="font-semibold text-zinc-600">
+                          {PAYMENT_METHOD_LABELS[methodKey]}
+                        </p>
+                        <p className="mt-1 text-sm font-extrabold text-zinc-900">
+                          {formatRupiah(stats.revenue)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-zinc-500">{stats.count} pesanan</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Tabel Periode (Per Hari / Per Minggu / Per Bulan / Per Tahun) */}
+              <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xs">
+                <div className="border-b border-zinc-100 px-4 py-3.5 sm:px-5">
+                  <h2 className="text-sm font-bold text-zinc-900">
+                    Rekap{' '}
+                    {RECAP_PERIODS.find((p) => p.id === recapPeriod)?.label || 'Per Hari'}
+                  </h2>
+                </div>
+
+                {recapData.breakdown.length === 0 ? (
+                  <p className="p-8 text-center text-sm text-zinc-500">
+                    Belum ada pesanan berstatus Selesai (COMPLETED) untuk direkap.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-zinc-100 bg-zinc-50 text-zinc-600">
+                        <tr>
+                          <th className="px-4 py-3 font-bold sm:px-5">Periode</th>
+                          <th className="px-4 py-3 font-bold sm:px-5">Jumlah Order</th>
+                          <th className="px-4 py-3 text-right font-bold sm:px-5">
+                            Total Pemasukan
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100">
+                        {recapData.breakdown.map((row) => (
+                          <tr key={row.key} className="hover:bg-zinc-50/70">
+                            <td className="px-4 py-3 font-semibold text-zinc-900 sm:px-5">
+                              {row.label}
+                            </td>
+                            <td className="px-4 py-3 text-zinc-600 sm:px-5">
+                              {row.orderCount} pesanan
+                            </td>
+                            <td className="px-4 py-3 text-right font-extrabold text-zinc-900 sm:px-5">
+                              {formatRupiah(row.revenue)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </section>
       )}
@@ -1111,7 +1312,6 @@ export default function AdminDashboardPage() {
               </p>
             </div>
 
-            {/* Blok Nomor WhatsApp Admin */}
             <div className="space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4">
               <div>
                 <p className="text-sm font-bold text-zinc-900">
@@ -1133,7 +1333,6 @@ export default function AdminDashboardPage() {
               />
             </div>
 
-            {/* Blok QRIS */}
             <div className="space-y-3 rounded-xl border border-amber-200/80 bg-amber-50/40 p-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1193,7 +1392,6 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            {/* Blok E-Wallet */}
             <div className="space-y-2.5 rounded-xl border border-zinc-200 p-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1228,7 +1426,6 @@ export default function AdminDashboardPage() {
               />
             </div>
 
-            {/* Blok Transfer Bank */}
             <div className="space-y-2.5 rounded-xl border border-zinc-200 p-4">
               <div className="flex items-center justify-between">
                 <div>
