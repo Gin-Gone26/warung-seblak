@@ -35,7 +35,6 @@ function buildAdminWhatsAppUrl({
   order,
   cartItems,
   customerName,
-  customerPhone,
   orderType,
   tableOrAddress,
   paymentMethod,
@@ -47,10 +46,9 @@ function buildAdminWhatsAppUrl({
 
   const itemLines = cartItems.map((item) => {
     const topText = formatToppingsSummary(item.toppings_detail || []);
-    const noteText = item.item_note ? ` [Catatan: ${item.item_note}]` : '';
-    return `- ${item.quantity}x ${item.menu_name} (${formatBroth(item.broth_type)}, Lv.${item.spicy_level})${
-      topText ? ` + ${topText}` : ''
-    }${noteText}`;
+    const toppingPart = topText ? ` + ${topText}` : ' (Tanpa topping tambahan)';
+    const notePart = item.item_note ? `\n   Catatan: ${item.item_note}` : '';
+    return `• ${item.quantity}x *${item.menu_name}* — ${formatBroth(item.broth_type)}, Lv.${item.spicy_level}${toppingPart}${notePart}`;
   });
 
   const payLabel = PAYMENT_METHOD_LABELS[paymentMethod] || paymentMethod;
@@ -58,30 +56,30 @@ function buildAdminWhatsAppUrl({
     paymentMethod === 'CASH'
       ? 'Bayar di tempat/kasir'
       : hasProof
-        ? 'Bukti bayar sudah diunggah'
+        ? 'Bukti bayar terlampir'
         : 'Bukti bayar menyusul';
 
   const trackLink = `${window.location.origin}/track/${order.order_code}`;
 
   const lines = [
-    `Halo Admin Warung Seblak, saya mau konfirmasi pesanan baru:`,
+    `Halo Admin *Warung Seblak*, ada pesanan baru masuk:`,
     ``,
     `Kode Pesanan: *${order.order_code}*`,
     `Nama: *${customerName}*`,
-    `Tipe: ${formatOrderType(orderType)}${tableOrAddress ? ` - ${tableOrAddress}` : ''}`,
+    `Tipe: ${formatOrderType(orderType)}${tableOrAddress ? ` — ${tableOrAddress}` : ''}`,
     `Pembayaran: ${payLabel} (${proofStatus})`,
     ``,
     `*Rincian Pesanan:*`,
     ...itemLines,
     ``,
-    `*Total: ${formatRupiah(order.total_price)}*`,
+    `*Total Bayar: ${formatRupiah(order.total_price)}*`,
   ];
 
   if (orderNote) {
     lines.push(`Catatan Order: ${orderNote}`);
   }
 
-  lines.push(``, `Link Lacak: ${trackLink}`);
+  lines.push(``, `Lacak Pesanan: ${trackLink}`);
 
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
@@ -176,6 +174,12 @@ export default function CartDrawer({ open, onClose }) {
       return;
     }
 
+    if (isNonCash && !paymentProof) {
+      const methodLabel = PAYMENT_METHOD_LABELS[activePaymentMethod] || activePaymentMethod;
+      setErrorMsg(`Bukti pembayaran wajib diunggah untuk metode ${methodLabel}.`);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const snapshotItems = [...items];
@@ -219,7 +223,6 @@ export default function CartDrawer({ open, onClose }) {
         order: res.order,
         cartItems: snapshotItems,
         customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
         orderType,
         tableOrAddress: tableOrAddress.trim(),
         paymentMethod: activePaymentMethod,
@@ -428,6 +431,7 @@ export default function CartDrawer({ open, onClose }) {
                         type="button"
                         onClick={() => {
                           setPaymentMethod(pm.id);
+                          setErrorMsg('');
                           if (pm.id === 'CASH') setPaymentProof(null);
                         }}
                         className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
@@ -496,15 +500,22 @@ export default function CartDrawer({ open, onClose }) {
 
                   {isNonCash && (
                     <div className="mt-2.5">
-                      <label className="mb-1 block text-xs font-medium text-zinc-700">
-                        Bukti Pembayaran (Opsional saat checkout)
+                      <label className="mb-1 block text-xs font-semibold text-zinc-800">
+                        Bukti Pembayaran *
                       </label>
                       <input
                         type="file"
+                        required
                         accept="image/*"
-                        onChange={(e) => setPaymentProof(e.target.files?.[0] || null)}
-                        className="w-full rounded-xl border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-zinc-700 hover:file:bg-zinc-200"
+                        onChange={(e) => {
+                          setPaymentProof(e.target.files?.[0] || null);
+                          setErrorMsg('');
+                        }}
+                        className="w-full rounded-xl border border-zinc-300 px-3 py-1.5 text-xs text-zinc-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-orange-50 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-orange-700 hover:file:bg-orange-100"
                       />
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        Wajib unggah foto/screenshot bukti pembayaran sebelum mengirim pesanan.
+                      </p>
                     </div>
                   )}
                 </div>
