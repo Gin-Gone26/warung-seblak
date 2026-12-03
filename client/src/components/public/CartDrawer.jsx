@@ -67,7 +67,7 @@ function buildAdminWhatsAppUrl({
     `Halo Admin Warung Seblak, saya mau konfirmasi pesanan baru:`,
     ``,
     `Kode Pesanan: *${order.order_code}*`,
-    `Nama: *${customerName}* (${customerPhone})`,
+    `Nama: *${customerName}*`,
     `Tipe: ${formatOrderType(orderType)}${tableOrAddress ? ` - ${tableOrAddress}` : ''}`,
     `Pembayaran: ${payLabel} (${proofStatus})`,
     ``,
