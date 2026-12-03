@@ -82,6 +82,14 @@ function parseBoolField(val, fallback = false) {
   return fallback;
 }
 
+function normalizeWaNumber(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
 router.post('/login', loginAdmin);
 
 router.get('/orders', verifyAdmin, getAllOrders);
@@ -91,7 +99,7 @@ router.patch('/orders/:id/payment', verifyAdmin, updateOrderPaymentStatus);
 router.get('/payment-settings', verifyAdmin, async (req, res) => {
   try {
     const [rows] = await db.query(
-      `SELECT qris_enabled, qris_label, qris_image_url,
+      `SELECT admin_wa_number, qris_enabled, qris_label, qris_image_url,
               ewallet_enabled, ewallet_info,
               bank_transfer_enabled, bank_transfer_info
        FROM payment_settings
@@ -102,6 +110,7 @@ router.get('/payment-settings', verifyAdmin, async (req, res) => {
     const cfg = rows[0] || {};
     return res.json({
       settings: {
+        adminWaNumber: cfg.admin_wa_number || '',
         qrisEnabled: cfg.qris_enabled !== undefined ? Boolean(cfg.qris_enabled) : true,
         qrisLabel: cfg.qris_label || 'QRIS Warung Seblak',
         qrisImageUrl: cfg.qris_image_url || '',
@@ -124,7 +133,7 @@ router.put(
   async (req, res) => {
     try {
       const [existingRows] = await db.query(
-        `SELECT qris_enabled, qris_label, qris_image_url,
+        `SELECT admin_wa_number, qris_enabled, qris_label, qris_image_url,
                 ewallet_enabled, ewallet_info,
                 bank_transfer_enabled, bank_transfer_info
          FROM payment_settings
@@ -132,6 +141,12 @@ router.put(
          LIMIT 1`
       );
       const existing = existingRows[0] || {};
+
+      const rawWa =
+        req.body.adminWaNumber !== undefined || req.body.admin_wa_number !== undefined
+          ? req.body.adminWaNumber ?? req.body.admin_wa_number
+          : existing.admin_wa_number;
+      const adminWaNumber = normalizeWaNumber(rawWa);
 
       const qrisEnabled = parseBoolField(
         req.body.qrisEnabled ?? req.body.qris_enabled,
@@ -169,10 +184,11 @@ router.put(
 
       await db.query(
         `INSERT INTO payment_settings (
-          id, qris_enabled, qris_label, qris_image_url,
+          id, admin_wa_number, qris_enabled, qris_label, qris_image_url,
           ewallet_enabled, ewallet_info, bank_transfer_enabled, bank_transfer_info
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
+          admin_wa_number = VALUES(admin_wa_number),
           qris_enabled = VALUES(qris_enabled),
           qris_label = VALUES(qris_label),
           qris_image_url = VALUES(qris_image_url),
@@ -181,6 +197,7 @@ router.put(
           bank_transfer_enabled = VALUES(bank_transfer_enabled),
           bank_transfer_info = VALUES(bank_transfer_info)`,
         [
+          adminWaNumber || null,
           qrisEnabled ? 1 : 0,
           qrisLabel || 'QRIS Warung Seblak',
           qrisImageUrl || null,
@@ -194,6 +211,7 @@ router.put(
       return res.json({
         message: 'Pengaturan pembayaran berhasil disimpan',
         settings: {
+          adminWaNumber,
           qrisEnabled,
           qrisLabel: qrisLabel || 'QRIS Warung Seblak',
           qrisImageUrl,

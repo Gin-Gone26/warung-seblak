@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { adminApi, getAssetUrl } from '../../services/api';
 import {
@@ -47,6 +47,30 @@ const PAYMENT_STATUS_META = {
   },
 };
 
+function playNotificationChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [880, 1174.66];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.14 + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + idx * 0.14);
+      osc.stop(ctx.currentTime + idx * 0.14 + 0.3);
+    });
+  } catch {
+    // Abaikan jika browser memblokir autoplay audio sebelum interaksi pengguna
+  }
+}
+
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
   const token = localStorage.getItem('seblak_admin_token');
@@ -61,8 +85,23 @@ export default function AdminDashboardPage() {
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Pengaturan Pembayaran (QRIS / E-Wallet / Transfer Bank)
+  // State Notifikasi Pesanan Baru
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    const saved = localStorage.getItem('seblak_admin_sound');
+    return saved === null ? true : saved === 'true';
+  });
+  const [newOrderAlert, setNewOrderAlert] = useState(null);
+  const knownOrderIdsRef = useRef(null);
+  const soundEnabledRef = useRef(soundEnabled);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+    localStorage.setItem('seblak_admin_sound', String(soundEnabled));
+  }, [soundEnabled]);
+
+  // Pengaturan Pembayaran & Nomor WA Admin
   const [paymentSettings, setPaymentSettings] = useState({
+    adminWaNumber: '',
     qrisEnabled: true,
     qrisLabel: 'QRIS Warung Seblak',
     qrisImageUrl: '',
@@ -112,24 +151,71 @@ export default function AdminDashboardPage() {
     }
   }, [token, navigate]);
 
-  const loadOrders = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const data = await adminApi.getOrders(token, statusFilter);
-      setOrders(data.orders || []);
-    } catch (err) {
-      if (err.message.toLowerCase().includes('token')) {
-        localStorage.removeItem('seblak_admin_token');
-        navigate('/admin');
-      } else {
-        setErrorMsg(err.message || 'Gagal memuat pesanan');
+  const loadOrders = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!token) return;
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg('');
       }
-    } finally {
-      setLoading(false);
+      try {
+        const data = await adminApi.getOrders(token, statusFilter);
+        const fetchedOrders = data.orders || [];
+        setOrders(fetchedOrders);
+
+        if (statusFilter === 'ALL' || statusFilter === 'PENDING') {
+          const currentIds = new Set(fetchedOrders.map((o) => o.id));
+          if (knownOrderIdsRef.current !== null) {
+            const newlyArrived = fetchedOrders.filter(
+              (o) => !knownOrderIdsRef.current.has(o.id) && o.status === 'PENDING'
+            );
+            if (newlyArrived.length > 0) {
+              setNewOrderAlert({
+                count: newlyArrived.length,
+                latest: newlyArrived[0],
+              });
+              if (soundEnabledRef.current) {
+                playNotificationChime();
+              }
+            }
+          }
+          knownOrderIdsRef.current = currentIds;
+        }
+      } catch (err) {
+        if (err.message.toLowerCase().includes('token')) {
+          localStorage.removeItem('seblak_admin_token');
+          navigate('/admin');
+        } else if (!silent) {
+          setErrorMsg(err.message || 'Gagal memuat pesanan');
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [token, statusFilter, navigate]
+  );
+
+  useEffect(() => {
+    if (!token) return undefined;
+    const intervalId = setInterval(() => {
+      loadOrders({ silent: true });
+    }, 10000);
+    return () => clearInterval(intervalId);
+  }, [token, loadOrders]);
+
+  const pendingCount = orders.filter((o) => o.status === 'PENDING').length;
+  useEffect(() => {
+    if (pendingCount > 0) {
+      document.title = `(${pendingCount}) Pesanan Baru - Admin Warung Seblak`;
+    } else {
+      document.title = 'Dashboard Admin - Warung Seblak';
     }
-  }, [token, statusFilter, navigate]);
+    return () => {
+      document.title = 'Warung Seblak';
+    };
+  }, [pendingCount]);
 
   const loadCatalog = useCallback(async () => {
     if (!token) return;
@@ -214,6 +300,7 @@ export default function AdminDashboardPage() {
     setSavingPayment(true);
     try {
       const formData = new FormData();
+      formData.append('adminWaNumber', String(paymentSettings.adminWaNumber || '').trim());
       formData.append('qrisEnabled', String(Boolean(paymentSettings.qrisEnabled)));
       formData.append('qrisLabel', String(paymentSettings.qrisLabel || 'QRIS Warung Seblak').trim());
       formData.append('qrisImageUrl', String(paymentSettings.qrisImageUrl || '').trim());
@@ -227,10 +314,10 @@ export default function AdminDashboardPage() {
 
       const res = await adminApi.updatePaymentSettings(token, formData);
       if (res?.settings) {
-        setPaymentSettings(res.settings);
+        setPaymentSettings((prev) => ({ ...prev, ...res.settings }));
       }
       setQrisFile(null);
-      setFeedback('Pengaturan pembayaran & QRIS berhasil disimpan!');
+      setFeedback('Pengaturan pembayaran, WA admin & QRIS berhasil disimpan!');
     } catch (err) {
       setErrorMsg(err.message || 'Gagal menyimpan pengaturan pembayaran');
     } finally {
@@ -465,6 +552,23 @@ export default function AdminDashboardPage() {
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              if (next) playNotificationChime();
+            }}
+            title="Aktifkan atau matikan bunyi notifikasi pesanan masuk"
+            className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              soundEnabled
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : 'border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50'
+            }`}
+          >
+            {soundEnabled ? 'Suara: Aktif' : 'Suara: Bisu'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTab('orders')}
             className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
               tab === 'orders'
@@ -473,6 +577,15 @@ export default function AdminDashboardPage() {
             }`}
           >
             Antrean Pesanan
+            {pendingCount > 0 && (
+              <span
+                className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                  tab === 'orders' ? 'bg-white text-orange-700' : 'bg-orange-600 text-white'
+                }`}
+              >
+                {pendingCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -506,6 +619,47 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
+      {/* Banner Alert Pesanan Baru Masuk */}
+      {newOrderAlert && (
+        <div className="mt-4 flex flex-col gap-2.5 rounded-2xl border border-orange-300 bg-orange-50 px-4 py-3 text-xs text-orange-950 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-extrabold text-orange-800">
+              {newOrderAlert.count > 1
+                ? `${newOrderAlert.count} Pesanan Baru Masuk!`
+                : 'Pesanan Baru Masuk!'}
+            </p>
+            {newOrderAlert.latest && (
+              <p className="mt-0.5 text-zinc-700">
+                Kode <strong>{newOrderAlert.latest.order_code}</strong> ·{' '}
+                <strong>{newOrderAlert.latest.customer_name}</strong> ·{' '}
+                {formatRupiah(newOrderAlert.latest.total_price)}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {tab !== 'orders' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('orders');
+                  setNewOrderAlert(null);
+                }}
+                className="rounded-xl bg-orange-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-700"
+              >
+                Lihat Antrean
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setNewOrderAlert(null)}
+              className="rounded-xl border border-orange-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-orange-100"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
       {feedback && (
         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
           {feedback}
@@ -537,13 +691,16 @@ export default function AdminDashboardPage() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={loadOrders}
-              className="self-start rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 sm:self-auto"
-            >
-              Refresh Antrean
-            </button>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <span className="text-[11px] text-zinc-400">Auto-cek 10 dtk</span>
+              <button
+                type="button"
+                onClick={() => loadOrders()}
+                className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+              >
+                Refresh Antrean
+              </button>
+            </div>
           </div>
 
           {loading ? (
@@ -556,7 +713,10 @@ export default function AdminDashboardPage() {
             <div className="space-y-4">
               {orders.map((ord) => {
                 const st = formatStatus(ord.status);
-                const payMethod = PAYMENT_METHOD_LABELS[ord.payment_method] || ord.payment_method || 'Tunai / Kasir';
+                const payMethod =
+                  PAYMENT_METHOD_LABELS[ord.payment_method] ||
+                  ord.payment_method ||
+                  'Tunai / Kasir';
                 const payStatusKey = ord.payment_status || 'UNPAID';
                 const payStatusMeta = PAYMENT_STATUS_META[payStatusKey] || PAYMENT_STATUS_META.UNPAID;
                 const proofUrl = getAssetUrl(ord.payment_proof_url);
@@ -707,7 +867,6 @@ export default function AdminDashboardPage() {
 
       {tab === 'catalog' && (
         <section className="mt-5 space-y-6 sm:mt-6">
-          {/* Blok 1: Paket / Dasar Mangkuk */}
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
             <div className="flex flex-col gap-3 border-b border-zinc-100 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -790,7 +949,6 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-          {/* Blok 2: Stok Bahan Prasmanan */}
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
             <div className="flex flex-col gap-3 border-b border-zinc-100 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -945,10 +1103,34 @@ export default function AdminDashboardPage() {
             className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-6"
           >
             <div className="border-b border-zinc-100 pb-3.5">
-              <h2 className="text-base font-bold text-zinc-900">Pengaturan Pembayaran</h2>
+              <h2 className="text-base font-bold text-zinc-900">
+                Pengaturan Pembayaran &amp; WhatsApp Admin
+              </h2>
               <p className="text-xs text-zinc-500">
-                Upload atau ganti gambar QRIS langsung dari sini serta atur ketersediaan E-Wallet &amp; Transfer Bank
+                Atur nomor WA tujuan pesanan, upload/ganti gambar QRIS, serta aktifkan E-Wallet &amp; Transfer Bank
               </p>
+            </div>
+
+            {/* Blok Nomor WhatsApp Admin */}
+            <div className="space-y-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+              <div>
+                <p className="text-sm font-bold text-zinc-900">
+                  Nomor WhatsApp Admin (Penerima Pesanan)
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Saat pelanggan selesai checkout, WhatsApp pelanggan otomatis terbuka ke nomor ini
+                  dengan rincian pesanan siap dikirim (tanpa layanan pihak ketiga)
+                </p>
+              </div>
+              <input
+                type="tel"
+                value={paymentSettings.adminWaNumber || ''}
+                onChange={(e) =>
+                  setPaymentSettings((prev) => ({ ...prev, adminWaNumber: e.target.value }))
+                }
+                placeholder="Contoh: 081234567890 atau 6281234567890"
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs"
+              />
             </div>
 
             {/* Blok QRIS */}

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
 import { getAssetUrl, publicApi } from '../../services/api';
-import { formatBroth, formatRupiah, formatToppingsSummary } from '../../utils/format';
+import { formatBroth, formatOrderType, formatRupiah, formatToppingsSummary } from '../../utils/format';
 
 const DEFAULT_PAYMENT_CONFIG = {
+  adminWaNumber: '',
   qrisEnabled: true,
   qrisLabel: 'QRIS Warung Seblak',
   qrisImageUrl: '',
@@ -13,6 +14,77 @@ const DEFAULT_PAYMENT_CONFIG = {
   bankTransferEnabled: false,
   bankTransferInfo: '',
 };
+
+const PAYMENT_METHOD_LABELS = {
+  CASH: 'Tunai / Kasir',
+  QRIS: 'QRIS',
+  EWALLET: 'E-Wallet',
+  BANK_TRANSFER: 'Transfer Bank',
+};
+
+function normalizeWaPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
+function buildAdminWhatsAppUrl({
+  adminWaNumber,
+  order,
+  cartItems,
+  customerName,
+  customerPhone,
+  orderType,
+  tableOrAddress,
+  paymentMethod,
+  hasProof,
+  orderNote,
+}) {
+  const cleanPhone = normalizeWaPhone(adminWaNumber);
+  if (!cleanPhone) return '';
+
+  const itemLines = cartItems.map((item) => {
+    const topText = formatToppingsSummary(item.toppings_detail || []);
+    const noteText = item.item_note ? ` [Catatan: ${item.item_note}]` : '';
+    return `- ${item.quantity}x ${item.menu_name} (${formatBroth(item.broth_type)}, Lv.${item.spicy_level})${
+      topText ? ` + ${topText}` : ''
+    }${noteText}`;
+  });
+
+  const payLabel = PAYMENT_METHOD_LABELS[paymentMethod] || paymentMethod;
+  const proofStatus =
+    paymentMethod === 'CASH'
+      ? 'Bayar di tempat/kasir'
+      : hasProof
+        ? 'Bukti bayar sudah diunggah'
+        : 'Bukti bayar menyusul';
+
+  const trackLink = `${window.location.origin}/track/${order.order_code}`;
+
+  const lines = [
+    `Halo Admin Warung Seblak, saya mau konfirmasi pesanan baru:`,
+    ``,
+    `Kode Pesanan: *${order.order_code}*`,
+    `Nama: *${customerName}* (${customerPhone})`,
+    `Tipe: ${formatOrderType(orderType)}${tableOrAddress ? ` - ${tableOrAddress}` : ''}`,
+    `Pembayaran: ${payLabel} (${proofStatus})`,
+    ``,
+    `*Rincian Pesanan:*`,
+    ...itemLines,
+    ``,
+    `*Total: ${formatRupiah(order.total_price)}*`,
+  ];
+
+  if (orderNote) {
+    lines.push(`Catatan Order: ${orderNote}`);
+  }
+
+  lines.push(``, `Link Lacak: ${trackLink}`);
+
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
 
 export default function CartDrawer({ open, onClose }) {
   const { items, estimatedTotal, updateQuantity, removeItem, clearCart, saveOrderCode } = useCart();
@@ -106,7 +178,8 @@ export default function CartDrawer({ open, onClose }) {
 
     setSubmitting(true);
     try {
-      const normalizedItems = items.map((item) => ({
+      const snapshotItems = [...items];
+      const normalizedItems = snapshotItems.map((item) => ({
         menu_id: item.menu_id,
         broth_type: item.broth_type,
         spicy_level: item.spicy_level,
@@ -140,11 +213,32 @@ export default function CartDrawer({ open, onClose }) {
       }
 
       const res = await publicApi.createOrder(payload);
+
+      const waUrl = buildAdminWhatsAppUrl({
+        adminWaNumber: paymentConfig.adminWaNumber,
+        order: res.order,
+        cartItems: snapshotItems,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        orderType,
+        tableOrAddress: tableOrAddress.trim(),
+        paymentMethod: activePaymentMethod,
+        hasProof: Boolean(isNonCash && paymentProof),
+        orderNote: orderNote.trim(),
+      });
+
       saveOrderCode(res.order);
       clearCart();
       setPaymentProof(null);
       onClose();
-      navigate(`/track/${res.order.order_code}`, { state: { justCreated: true, order: res.order } });
+
+      if (waUrl) {
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+      }
+
+      navigate(`/track/${res.order.order_code}`, {
+        state: { justCreated: true, order: res.order, waUrl },
+      });
     } catch (err) {
       setErrorMsg(err.message || 'Gagal mengirim pesanan');
     } finally {
@@ -450,7 +544,7 @@ export default function CartDrawer({ open, onClose }) {
                 disabled={submitting}
                 className="w-full rounded-xl bg-orange-600 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-orange-700 disabled:opacity-60"
               >
-                {submitting ? 'Memproses Pesanan...' : 'Buat Pesanan & Dapatkan Kode'}
+                {submitting ? 'Memproses Pesanan...' : 'Buat Pesanan & Kirim ke WA Admin'}
               </button>
             </div>
           )}

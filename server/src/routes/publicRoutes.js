@@ -14,7 +14,7 @@ router.get('/catalog', getCatalog);
 router.get('/payment-settings', async (req, res) => {
   try {
     const [rows] = await db.query(
-      `SELECT qris_enabled, qris_label, qris_image_url,
+      `SELECT admin_wa_number, qris_enabled, qris_label, qris_image_url,
               ewallet_enabled, ewallet_info,
               bank_transfer_enabled, bank_transfer_info
        FROM payment_settings
@@ -23,6 +23,7 @@ router.get('/payment-settings', async (req, res) => {
     );
 
     const cfg = rows[0] || {
+      admin_wa_number: '',
       qris_enabled: 1,
       qris_label: 'QRIS Warung Seblak',
       qris_image_url: null,
@@ -34,6 +35,7 @@ router.get('/payment-settings', async (req, res) => {
 
     return res.json({
       settings: {
+        adminWaNumber: cfg.admin_wa_number || '',
         qrisEnabled: Boolean(cfg.qris_enabled),
         qrisLabel: cfg.qris_label || 'QRIS Warung Seblak',
         qrisImageUrl: cfg.qris_image_url || '',
