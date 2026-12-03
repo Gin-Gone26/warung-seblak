@@ -349,21 +349,21 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
-      {/* Header 1-Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
+    <main className="mx-auto max-w-6xl px-3.5 py-6 sm:px-4 sm:py-8">
+      {/* Header Responsif */}
+      <div className="flex flex-col gap-3 border-b border-zinc-200 pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-zinc-900">Dashboard Admin</h1>
+          <h1 className="text-xl font-extrabold text-zinc-900 sm:text-2xl">Dashboard Admin</h1>
           <p className="text-xs text-zinc-500">
             Kelola antrean pesanan, paket mangkuk, dan stok bahan prasmanan
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setTab('orders')}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
               tab === 'orders'
                 ? 'bg-orange-600 text-white'
                 : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
@@ -374,18 +374,18 @@ export default function AdminDashboardPage() {
           <button
             type="button"
             onClick={() => setTab('catalog')}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
               tab === 'catalog'
                 ? 'bg-orange-600 text-white'
                 : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
             }`}
           >
-            Menu & Stok Bahan
+            Menu &amp; Stok
           </button>
           <button
             type="button"
             onClick={handleLogout}
-            className="rounded-xl border border-zinc-200 px-3.5 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-100"
+            className="min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 sm:px-3.5"
           >
             Keluar
           </button>
@@ -405,15 +405,15 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === 'orders' ? (
-        <section className="mt-6">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
+        <section className="mt-5 sm:mt-6">
+          <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="-mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
               {STATUS_FILTERS.map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold ${
                     statusFilter === st
                       ? 'bg-zinc-900 text-white'
                       : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
@@ -426,7 +426,7 @@ export default function AdminDashboardPage() {
             <button
               type="button"
               onClick={loadOrders}
-              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+              className="self-start rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 sm:self-auto"
             >
               Refresh Antrean
             </button>
@@ -445,15 +445,17 @@ export default function AdminDashboardPage() {
                 return (
                   <div
                     key={ord.id}
-                    className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs"
+                    className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-3">
+                    <div className="flex flex-col gap-3 border-b border-zinc-100 pb-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-base font-extrabold text-zinc-900">
                             {ord.order_code}
                           </span>
-                          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${st.tone}`}>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${st.tone}`}
+                          >
                             {st.label}
                           </span>
                         </div>
@@ -464,7 +466,7 @@ export default function AdminDashboardPage() {
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between gap-2 sm:justify-end">
                         <label className="text-xs font-semibold text-zinc-600">Ubah Status:</label>
                         <select
                           value={ord.status}
@@ -487,9 +489,9 @@ export default function AdminDashboardPage() {
                         return (
                           <div
                             key={item.id}
-                            className="flex items-center justify-between rounded-xl bg-zinc-50 px-3.5 py-2 text-xs"
+                            className="flex items-start justify-between gap-3 rounded-xl bg-zinc-50 px-3 py-2 text-xs sm:px-3.5"
                           >
-                            <div>
+                            <div className="min-w-0">
                               <span className="font-bold text-zinc-900">
                                 {item.quantity}x {item.menu_name}
                               </span>{' '}
@@ -497,15 +499,15 @@ export default function AdminDashboardPage() {
                                 ({formatBroth(item.broth_type)}, Lv.{item.spicy_level})
                               </span>
                               {toppingText && (
-                                <span className="ml-1.5 font-medium text-orange-700">
+                                <p className="mt-0.5 font-medium text-orange-700 sm:ml-1.5 sm:mt-0 sm:inline">
                                   + {toppingText}
-                                </span>
+                                </p>
                               )}
                               {item.item_note && (
                                 <p className="mt-0.5 italic text-zinc-500">Note: {item.item_note}</p>
                               )}
                             </div>
-                            <span className="font-bold text-zinc-900">
+                            <span className="shrink-0 font-bold text-zinc-900">
                               {formatRupiah(item.subtotal)}
                             </span>
                           </div>
@@ -513,11 +515,11 @@ export default function AdminDashboardPage() {
                       })}
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between pt-2 text-xs">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-2 text-xs">
                       <span className="text-zinc-500">
                         {ord.order_note ? `Catatan order: ${ord.order_note}` : ''}
                       </span>
-                      <span className="text-sm font-extrabold text-zinc-900">
+                      <span className="ml-auto text-sm font-extrabold text-zinc-900">
                         Total: {formatRupiah(ord.total_price)}
                       </span>
                     </div>
@@ -528,10 +530,10 @@ export default function AdminDashboardPage() {
           )}
         </section>
       ) : (
-        <section className="mt-6 space-y-6">
+        <section className="mt-5 space-y-6 sm:mt-6">
           {/* Blok 1: Paket / Dasar Mangkuk */}
-          <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3.5">
+          <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-col gap-3 border-b border-zinc-100 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-base font-bold text-zinc-900">Paket / Dasar Mangkuk</h2>
                 <p className="text-xs text-zinc-500">
@@ -544,7 +546,7 @@ export default function AdminDashboardPage() {
                   resetAddMenuForm();
                   setShowAddMenuModal(true);
                 }}
-                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-600"
+                className="self-start rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-600 sm:self-auto"
               >
                 + Tambah Menu
               </button>
@@ -554,7 +556,7 @@ export default function AdminDashboardPage() {
               {menus.map((m) => (
                 <div
                   key={m.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                  className="flex flex-col gap-3 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     {m.image_url ? (
@@ -570,14 +572,14 @@ export default function AdminDashboardPage() {
                     )}
                     <div className="min-w-0">
                       <p className="truncate font-bold text-zinc-900">{m.name}</p>
-                      <p className="text-zinc-500">
+                      <p className="line-clamp-2 text-zinc-500">
                         {formatRupiah(m.base_price)}
                         {m.description ? ` · ${m.description}` : ''}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center justify-end gap-1.5">
                     <button
                       type="button"
                       onClick={() => openEditMenu(m)}
@@ -613,8 +615,8 @@ export default function AdminDashboardPage() {
           </div>
 
           {/* Blok 2: Stok Bahan Prasmanan */}
-          <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3.5">
+          <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-col gap-3 border-b border-zinc-100 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-base font-bold text-zinc-900">Stok Bahan Prasmanan</h2>
                 <p className="text-xs text-zinc-500">
@@ -625,9 +627,9 @@ export default function AdminDashboardPage() {
                 <button
                   type="button"
                   onClick={handleResetAllDailyStocks}
-                  className="rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2 text-xs font-bold text-orange-800 hover:bg-orange-100"
+                  className="rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-bold text-orange-800 hover:bg-orange-100 sm:px-3.5"
                 >
-                  Reset Stok Harian (1 Klik)
+                  Reset Stok Harian
                 </button>
                 <button
                   type="button"
@@ -635,9 +637,9 @@ export default function AdminDashboardPage() {
                     resetAddToppingForm();
                     setShowAddToppingModal(true);
                   }}
-                  className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-600"
+                  className="rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-orange-600 sm:px-4"
                 >
-                  + Tambah Bahan Prasmanan
+                  + Tambah Bahan
                 </button>
               </div>
             </div>
@@ -653,9 +655,9 @@ export default function AdminDashboardPage() {
                 return (
                   <div
                     key={t.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                    className="flex flex-col gap-3 py-3.5 text-xs lg:flex-row lg:items-center lg:justify-between"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
                       {t.image_url ? (
                         <img
                           src={getAssetUrl(t.image_url)}
@@ -667,8 +669,8 @@ export default function AdminDashboardPage() {
                           {t.name.slice(0, 2).toUpperCase()}
                         </div>
                       )}
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-bold text-zinc-900">{t.name}</p>
                           <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
                             {t.category || 'umum'}
@@ -678,77 +680,79 @@ export default function AdminDashboardPage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="flex items-center gap-1 text-[11px] text-zinc-600">
-                        <span>Sisa:</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={draft.stock}
-                          onChange={(e) =>
-                            setStockDrafts((prev) => ({
-                              ...prev,
-                              [t.id]: { ...draft, stock: e.target.value },
-                            }))
-                          }
-                          className="w-16 rounded-lg border border-zinc-300 px-2 py-1 text-center font-bold text-zinc-900"
-                        />
-                      </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 lg:justify-end">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <label className="flex items-center gap-1 rounded-lg bg-zinc-50 px-2 py-1 text-[11px] text-zinc-600">
+                          <span>Sisa:</span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={draft.stock}
+                            onChange={(e) =>
+                              setStockDrafts((prev) => ({
+                                ...prev,
+                                [t.id]: { ...draft, stock: e.target.value },
+                              }))
+                            }
+                            className="w-14 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-center text-xs font-bold text-zinc-900 sm:w-16"
+                          />
+                        </label>
 
-                      <label className="flex items-center gap-1 text-[11px] text-zinc-600">
-                        <span>Harian:</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={draft.daily_stock}
-                          onChange={(e) =>
-                            setStockDrafts((prev) => ({
-                              ...prev,
-                              [t.id]: { ...draft, daily_stock: e.target.value },
-                            }))
-                          }
-                          className="w-16 rounded-lg border border-zinc-300 px-2 py-1 text-center font-semibold text-zinc-700"
-                        />
-                      </label>
+                        <label className="flex items-center gap-1 rounded-lg bg-zinc-50 px-2 py-1 text-[11px] text-zinc-600">
+                          <span>Harian:</span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={draft.daily_stock}
+                            onChange={(e) =>
+                              setStockDrafts((prev) => ({
+                                ...prev,
+                                [t.id]: { ...draft, daily_stock: e.target.value },
+                              }))
+                            }
+                            className="w-14 rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-center text-xs font-semibold text-zinc-700 sm:w-16"
+                          />
+                        </label>
 
-                      <button
-                        type="button"
-                        onClick={() => handleSaveStock(t.id, t.name)}
-                        className="rounded-lg bg-zinc-900 px-2.5 py-1.5 font-bold text-white hover:bg-orange-600"
-                      >
-                        Simpan
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveStock(t.id, t.name)}
+                          className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-600"
+                        >
+                          Simpan
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => openEditTopping(t)}
-                        className="rounded-lg border border-zinc-300 px-2.5 py-1.5 font-semibold text-zinc-700 hover:bg-zinc-100"
-                      >
-                        Edit
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTopping(t)}
-                        className="rounded-lg border border-red-200 px-2.5 py-1.5 font-semibold text-red-600 hover:bg-red-50"
-                      >
-                        Hapus
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await adminApi.toggleTopping(token, t.id);
-                          loadCatalog();
-                        }}
-                        className={`rounded-lg px-2.5 py-1.5 font-bold ${
-                          !outOfStock
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {!outOfStock ? 'Tersedia' : 'Habis'}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditTopping(t)}
+                          className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTopping(t)}
+                          className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await adminApi.toggleTopping(token, t.id);
+                            loadCatalog();
+                          }}
+                          className={`rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                            !outOfStock
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-red-100 text-red-700'
+                          }`}
+                        >
+                          {!outOfStock ? 'Tersedia' : 'Habis'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -760,10 +764,10 @@ export default function AdminDashboardPage() {
 
       {/* Modal Tambah Menu */}
       {showAddMenuModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleAddMenu}
-            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3.5 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
           >
             <div className="border-b border-zinc-100 pb-2.5">
               <h3 className="text-base font-bold text-zinc-900">Tambah Menu / Dasar Mangkuk</h3>
@@ -859,10 +863,10 @@ export default function AdminDashboardPage() {
 
       {/* Modal Tambah Bahan Prasmanan */}
       {showAddToppingModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleAddTopping}
-            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3.5 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
           >
             <div className="border-b border-zinc-100 pb-2.5">
               <h3 className="text-base font-bold text-zinc-900">Tambah Bahan Prasmanan</h3>
@@ -1000,10 +1004,10 @@ export default function AdminDashboardPage() {
 
       {/* Modal Edit Menu */}
       {editingMenu && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleSaveEditMenu}
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
           >
             <h3 className="text-base font-bold text-zinc-900">Edit Menu / Dasar Mangkuk</h3>
 
@@ -1079,10 +1083,10 @@ export default function AdminDashboardPage() {
 
       {/* Modal Edit Bahan Prasmanan */}
       {editingTopping && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleSaveEditTopping}
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
           >
             <h3 className="text-base font-bold text-zinc-900">Edit Bahan Prasmanan</h3>
 
@@ -1116,7 +1120,7 @@ export default function AdminDashboardPage() {
               </select>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-zinc-700">
                   Harga / Porsi *

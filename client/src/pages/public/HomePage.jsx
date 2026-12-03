@@ -66,7 +66,7 @@ export default function HomePage({ onOpenCart }) {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8">
+<main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:pb-8 sm:pt-8">
       {/* Hero Banner */}
       <section className="rounded-3xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-amber-50 p-6 sm:p-8">
         <span className="inline-block rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-800">
