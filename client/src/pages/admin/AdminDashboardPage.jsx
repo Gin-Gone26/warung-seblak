@@ -82,6 +82,7 @@ export default function AdminDashboardPage() {
   const token = localStorage.getItem('seblak_admin_token');
 
   const [tab, setTab] = useState('orders');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [orders, setOrders] = useState([]);
   const [menus, setMenus] = useState([]);
@@ -314,6 +315,11 @@ export default function AdminDashboardPage() {
       loadPaymentSettings();
     }
   }, [tab, loadOrders, loadRecap, loadCatalog, loadPaymentSettings]);
+
+  function selectTab(nextTab) {
+    setTab(nextTab);
+    setMobileMenuOpen(false);
+  }
 
   async function handleStatusChange(orderId, nextStatus) {
     setFeedback('');
@@ -590,101 +596,180 @@ export default function AdminDashboardPage() {
     navigate('/admin');
   }
 
+  const navItems = [
+    { id: 'orders', label: 'Antrean Pesanan', badge: pendingCount },
+    { id: 'recap', label: 'Rekap Pemasukan' },
+    { id: 'catalog', label: 'Menu & Stok' },
+    { id: 'payment', label: 'Pembayaran' },
+  ];
+
+  const activeTabLabel = navItems.find((n) => n.id === tab)?.label || 'Antrean Pesanan';
+
   return (
-    <main className="mx-auto max-w-6xl px-3.5 py-6 sm:px-4 sm:py-8">
-      {/* Header Responsif */}
-      <div className="flex flex-col gap-3 border-b border-zinc-200 pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div>
-          <h1 className="text-xl font-extrabold text-zinc-900 sm:text-2xl">Dashboard Admin</h1>
-          <p className="text-xs text-zinc-500">
-            Kelola antrean aktif, rekap pemasukan, paket mangkuk, stok bahan, dan pembayaran
-          </p>
-        </div>
+    <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-7">
+      {/* Header Utama: 1 baris di desktop, burger menu di mobile */}
+      <header className="relative border-b border-zinc-200 pb-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-lg font-extrabold text-zinc-900 sm:text-2xl">
+                Dashboard Admin
+              </h1>
+              <span className="rounded-lg bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-700 md:hidden">
+                {activeTabLabel}
+              </span>
+            </div>
+            <p className="hidden text-xs text-zinc-500 sm:block">
+              Antrean aktif, rekap pemasukan, katalog &amp; stok, serta pengaturan pembayaran
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !soundEnabled;
-              setSoundEnabled(next);
-              if (next) playNotificationChime();
-            }}
-            title="Aktifkan atau matikan bunyi notifikasi pesanan masuk"
-            className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-bold transition ${
-              soundEnabled
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                : 'border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50'
-            }`}
-          >
-            {soundEnabled ? 'Suara: Aktif' : 'Suara: Bisu'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('orders')}
-            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
-              tab === 'orders'
-                ? 'bg-orange-600 text-white'
-                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-            }`}
-          >
-            Antrean Pesanan
-            {pendingCount > 0 && (
-              <span
-                className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                  tab === 'orders' ? 'bg-white text-orange-700' : 'bg-orange-600 text-white'
+          {/* Navigasi Desktop (Sejajar 1 Baris) */}
+          <div className="hidden items-center gap-1.5 md:flex">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectTab(item.id)}
+                className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl px-3.5 text-xs font-bold transition ${
+                  tab === item.id
+                    ? 'bg-orange-600 text-white shadow-2xs'
+                    : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
                 }`}
               >
-                {pendingCount}
-              </span>
+                <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span
+                    className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      tab === item.id ? 'bg-white text-orange-700' : 'bg-orange-600 text-white'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playNotificationChime();
+              }}
+              title="Aktifkan atau matikan bunyi notifikasi pesanan masuk"
+              className={`inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition ${
+                soundEnabled
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-zinc-200 bg-white text-zinc-500 hover:bg-zinc-50'
+              }`}
+            >
+              {soundEnabled ? 'Suara: Aktif' : 'Suara: Bisu'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100"
+            >
+              Keluar
+            </button>
+          </div>
+
+          {/* Kontrol Mobile: Badge order masuk + Tombol Burger */}
+          <div className="flex items-center gap-2 md:hidden">
+            {pendingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => selectTab('orders')}
+                className="inline-flex h-9 shrink-0 items-center rounded-xl bg-orange-600 px-2.5 text-[11px] font-extrabold text-white"
+              >
+                {pendingCount} Baru
+              </button>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('recap')}
-            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
-              tab === 'recap'
-                ? 'bg-orange-600 text-white'
-                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-            }`}
-          >
-            Rekap Pemasukan
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('catalog')}
-            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
-              tab === 'catalog'
-                ? 'bg-orange-600 text-white'
-                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-            }`}
-          >
-            Menu &amp; Stok
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('payment')}
-            className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-bold transition sm:flex-initial sm:px-4 ${
-              tab === 'payment'
-                ? 'bg-orange-600 text-white'
-                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-            }`}
-          >
-            Pembayaran
-          </button>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="min-h-[38px] shrink-0 whitespace-nowrap rounded-xl border border-zinc-200 px-3 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 sm:px-3.5"
-          >
-            Keluar
-          </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Buka menu navigasi"
+              aria-expanded={mobileMenuOpen}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50"
+            >
+              {mobileMenuOpen ? (
+                <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path
+                    fillRule="evenodd"
+                    d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              ) : (
+                <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path
+                    fillRule="evenodd"
+                    d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+
+        {/* Dropdown Menu Burger di Mobile */}
+        {mobileMenuOpen && (
+          <div className="mt-3 space-y-1.5 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-lg md:hidden">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectTab(item.id)}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                  tab === item.id
+                    ? 'bg-orange-600 text-white'
+                    : 'text-zinc-700 hover:bg-zinc-50'
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      tab === item.id ? 'bg-white text-orange-700' : 'bg-orange-600 text-white'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+
+            <div className="mt-2 flex items-center gap-2 border-t border-zinc-100 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  if (next) playNotificationChime();
+                }}
+                className={`flex-1 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  soundEnabled
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-zinc-200 bg-white text-zinc-500'
+                }`}
+              >
+                {soundEnabled ? 'Suara: Aktif' : 'Suara: Bisu'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100"
+              >
+                Keluar
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
 
       {/* Banner Alert Pesanan Baru Masuk */}
       {newOrderAlert && (
@@ -708,7 +793,7 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setTab('orders');
+                  selectTab('orders');
                   setNewOrderAlert(null);
                 }}
                 className="rounded-xl bg-orange-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-700"
@@ -740,7 +825,7 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === 'orders' && (
-        <section className="mt-5 sm:mt-6">
+        <section className="mt-5">
           <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="-mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
               {STATUS_FILTERS.map((st) => (
@@ -930,10 +1015,11 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === 'recap' && (
-        <section className="mt-5 space-y-5 sm:mt-6">
-          <div className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-1.5">
+        <section className="mt-5 space-y-4">
+          {/* Panel Filter Periode & Rentang Tanggal */}
+          <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
                 {RECAP_PERIODS.map((p) => (
                   <button
                     key={p.id}
@@ -950,7 +1036,7 @@ export default function AdminDashboardPage() {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-zinc-700">
                   <input
                     type="checkbox"
@@ -958,7 +1044,7 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setRecapOnlyPaid(e.target.checked)}
                     className="h-4 w-4 accent-orange-600"
                   />
-                  <span>Hanya yang sudah Lunas (PAID)</span>
+                  <span>Hanya Lunas (PAID)</span>
                 </label>
 
                 <button
@@ -971,7 +1057,7 @@ export default function AdminDashboardPage() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-2.5 border-t border-zinc-100 pt-3.5 sm:flex-row sm:flex-wrap sm:items-end">
+            <div className="grid grid-cols-2 gap-2.5 border-t border-zinc-100 pt-3 sm:flex sm:flex-wrap sm:items-end">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-zinc-600">
                   Dari Tanggal
@@ -980,7 +1066,7 @@ export default function AdminDashboardPage() {
                   type="date"
                   value={recapStartDate}
                   onChange={(e) => setRecapStartDate(e.target.value)}
-                  className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500 sm:w-auto"
                 />
               </div>
 
@@ -992,7 +1078,7 @@ export default function AdminDashboardPage() {
                   type="date"
                   value={recapEndDate}
                   onChange={(e) => setRecapEndDate(e.target.value)}
-                  className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500 sm:w-auto"
                 />
               </div>
 
@@ -1003,7 +1089,7 @@ export default function AdminDashboardPage() {
                     setRecapStartDate('');
                     setRecapEndDate('');
                   }}
-                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100"
+                  className="col-span-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 sm:col-span-auto sm:py-1.5"
                 >
                   Reset Tanggal
                 </button>
@@ -1015,6 +1101,7 @@ export default function AdminDashboardPage() {
             <p className="py-10 text-center text-sm text-zinc-500">Memuat rekap pemasukan...</p>
           ) : (
             <>
+              {/* Ringkasan Total */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs">
                   <p className="text-xs font-medium text-zinc-500">Total Pemasukan</p>
@@ -1036,6 +1123,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              {/* Ringkasan per Metode Pembayaran */}
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
                 <h2 className="text-sm font-bold text-zinc-900">
                   Ringkasan per Metode Pembayaran
@@ -1061,6 +1149,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              {/* Tabel Periode */}
               <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xs">
                 <div className="border-b border-zinc-100 px-4 py-3.5 sm:px-5">
                   <h2 className="text-sm font-bold text-zinc-900">
@@ -1110,7 +1199,7 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === 'catalog' && (
-        <section className="mt-5 space-y-6 sm:mt-6">
+        <section className="mt-5 space-y-6">
           <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
             <div className="flex flex-col gap-3 border-b border-zinc-100 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -1341,7 +1430,7 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === 'payment' && (
-        <section className="mt-5 sm:mt-6">
+        <section className="mt-5">
           <form
             onSubmit={handleSavePaymentSettings}
             className="space-y-5 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-6"
