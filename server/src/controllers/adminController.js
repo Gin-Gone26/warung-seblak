@@ -205,6 +205,10 @@ async function getAllOrders(req, res) {
   }
 }
 
+function isValidDateStr(str) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(str || '').trim());
+}
+
 async function getRevenueRecap(req, res) {
   try {
     const period = ['daily', 'weekly', 'monthly', 'yearly'].includes(
@@ -214,6 +218,8 @@ async function getRevenueRecap(req, res) {
       : 'daily';
 
     const onlyPaid = String(req.query.onlyPaid || 'false').toLowerCase() === 'true';
+    const startDate = isValidDateStr(req.query.startDate) ? String(req.query.startDate).trim() : '';
+    const endDate = isValidDateStr(req.query.endDate) ? String(req.query.endDate).trim() : '';
 
     const sql = onlyPaid
       ? `SELECT id, order_code, total_price, payment_method, payment_status, created_at, updated_at
@@ -239,6 +245,12 @@ async function getRevenueRecap(req, res) {
     let totalOrders = 0;
 
     for (const row of rows) {
+      const refDate = row.updated_at || row.created_at;
+      const { year, month, dateStr } = toJakartaDateParts(refDate);
+
+      if (startDate && dateStr < startDate) continue;
+      if (endDate && dateStr > endDate) continue;
+
       const amount = Number(row.total_price || 0);
       totalRevenue += amount;
       totalOrders += 1;
@@ -249,9 +261,6 @@ async function getRevenueRecap(req, res) {
       }
       byPayment[pm].count += 1;
       byPayment[pm].revenue += amount;
-
-      const refDate = row.updated_at || row.created_at;
-      const { year, month, dateStr } = toJakartaDateParts(refDate);
 
       let key = dateStr;
       let label = dateStr;
@@ -296,6 +305,8 @@ async function getRevenueRecap(req, res) {
     return res.json({
       period,
       onlyPaid,
+      startDate,
+      endDate,
       summary: {
         totalRevenue,
         totalOrders,

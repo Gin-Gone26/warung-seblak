@@ -53,11 +53,13 @@ export const adminApi = {
     request('/admin/payment-settings', { method: 'PUT', body: payload, token }),
   getOrders: (token, status = 'ALL') =>
     request(`/admin/orders?status=${encodeURIComponent(status)}`, { token }),
-  getRecap: (token, period = 'daily', onlyPaid = false) => {
+getRecap(token, period = 'daily', onlyPaid = false, startDate = '', endDate = '') {
     const params = new URLSearchParams({
       period,
       onlyPaid: String(Boolean(onlyPaid)),
     });
+    if (startDate) params.set('startDate', startDate);
+    if (endDate) params.set('endDate', endDate);
     return request(`/admin/recap?${params.toString()}`, { token });
   },
   updateOrderStatus: (token, orderId, payload) =>

@@ -94,6 +94,8 @@ export default function AdminDashboardPage() {
   // State Rekap Pemasukan
   const [recapPeriod, setRecapPeriod] = useState('daily');
   const [recapOnlyPaid, setRecapOnlyPaid] = useState(false);
+  const [recapStartDate, setRecapStartDate] = useState('');
+  const [recapEndDate, setRecapEndDate] = useState('');
   const [recapData, setRecapData] = useState({
     summary: { totalRevenue: 0, totalOrders: 0, averageOrderValue: 0 },
     byPayment: {},
@@ -176,7 +178,6 @@ export default function AdminDashboardPage() {
       try {
         const data = await adminApi.getOrders(token, statusFilter);
         const rawOrders = data.orders || [];
-        // Pesanan yang sudah COMPLETED tidak ditampilkan di antrean aktif (filter ALL)
         const visibleOrders =
           statusFilter === 'ALL'
             ? rawOrders.filter((o) => o.status !== 'COMPLETED')
@@ -223,7 +224,13 @@ export default function AdminDashboardPage() {
     setLoading(true);
     setErrorMsg('');
     try {
-      const data = await adminApi.getRecap(token, recapPeriod, recapOnlyPaid);
+      const data = await adminApi.getRecap(
+        token,
+        recapPeriod,
+        recapOnlyPaid,
+        recapStartDate,
+        recapEndDate
+      );
       setRecapData({
         summary: data.summary || { totalRevenue: 0, totalOrders: 0, averageOrderValue: 0 },
         byPayment: data.byPayment || {},
@@ -234,7 +241,7 @@ export default function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [token, recapPeriod, recapOnlyPaid]);
+  }, [token, recapPeriod, recapOnlyPaid, recapStartDate, recapEndDate]);
 
   useEffect(() => {
     if (!token) return undefined;
@@ -314,9 +321,7 @@ export default function AdminDashboardPage() {
     try {
       await adminApi.updateOrderStatus(token, orderId, { status: nextStatus });
       if (nextStatus === 'COMPLETED') {
-        setFeedback(
-          `Pesanan #${orderId} selesai dan dipindahkan ke Rekap Pemasukan.`
-        );
+        setFeedback(`Pesanan #${orderId} selesai dan dipindahkan ke Rekap Pemasukan.`);
       } else {
         setFeedback(`Status pesanan #${orderId} diubah menjadi ${formatStatus(nextStatus).label}`);
       }
@@ -926,42 +931,83 @@ export default function AdminDashboardPage() {
 
       {tab === 'recap' && (
         <section className="mt-5 space-y-5 sm:mt-6">
-          <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {RECAP_PERIODS.map((p) => (
+          <div className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {RECAP_PERIODS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setRecapPeriod(p.id)}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      recapPeriod === p.id
+                        ? 'bg-orange-600 text-white'
+                        : 'border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={recapOnlyPaid}
+                    onChange={(e) => setRecapOnlyPaid(e.target.checked)}
+                    className="h-4 w-4 accent-orange-600"
+                  />
+                  <span>Hanya yang sudah Lunas (PAID)</span>
+                </label>
+
                 <button
-                  key={p.id}
                   type="button"
-                  onClick={() => setRecapPeriod(p.id)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                    recapPeriod === p.id
-                      ? 'bg-orange-600 text-white'
-                      : 'border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100'
-                  }`}
+                  onClick={loadRecap}
+                  className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
                 >
-                  {p.label}
+                  Refresh Rekap
                 </button>
-              ))}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-zinc-700">
+            <div className="flex flex-col gap-2.5 border-t border-zinc-100 pt-3.5 sm:flex-row sm:flex-wrap sm:items-end">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-zinc-600">
+                  Dari Tanggal
+                </label>
                 <input
-                  type="checkbox"
-                  checked={recapOnlyPaid}
-                  onChange={(e) => setRecapOnlyPaid(e.target.checked)}
-                  className="h-4 w-4 accent-orange-600"
+                  type="date"
+                  value={recapStartDate}
+                  onChange={(e) => setRecapStartDate(e.target.value)}
+                  className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500"
                 />
-                <span>Hanya yang sudah Lunas (PAID)</span>
-              </label>
+              </div>
 
-              <button
-                type="button"
-                onClick={loadRecap}
-                className="rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
-              >
-                Refresh Rekap
-              </button>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-zinc-600">
+                  Sampai Tanggal
+                </label>
+                <input
+                  type="date"
+                  value={recapEndDate}
+                  onChange={(e) => setRecapEndDate(e.target.value)}
+                  className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500"
+                />
+              </div>
+
+              {(recapStartDate || recapEndDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecapStartDate('');
+                    setRecapEndDate('');
+                  }}
+                  className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100"
+                >
+                  Reset Tanggal
+                </button>
+              )}
             </div>
           </div>
 
@@ -969,7 +1015,6 @@ export default function AdminDashboardPage() {
             <p className="py-10 text-center text-sm text-zinc-500">Memuat rekap pemasukan...</p>
           ) : (
             <>
-              {/* Ringkasan Total */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs">
                   <p className="text-xs font-medium text-zinc-500">Total Pemasukan</p>
@@ -991,7 +1036,6 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Rincian Metode Pembayaran */}
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
                 <h2 className="text-sm font-bold text-zinc-900">
                   Ringkasan per Metode Pembayaran
@@ -1017,7 +1061,6 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Tabel Periode (Per Hari / Per Minggu / Per Bulan / Per Tahun) */}
               <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xs">
                 <div className="border-b border-zinc-100 px-4 py-3.5 sm:px-5">
                   <h2 className="text-sm font-bold text-zinc-900">
@@ -1028,7 +1071,7 @@ export default function AdminDashboardPage() {
 
                 {recapData.breakdown.length === 0 ? (
                   <p className="p-8 text-center text-sm text-zinc-500">
-                    Belum ada pesanan berstatus Selesai (COMPLETED) untuk direkap.
+                    Belum ada pesanan berstatus Selesai (COMPLETED) pada rentang/periode ini.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
