@@ -4,6 +4,13 @@ import { useCart } from '../../context/CartContext';
 import { publicApi } from '../../services/api';
 import { formatBroth, formatRupiah, formatToppingsSummary } from '../../utils/format';
 
+const PAYMENT_METHODS = [
+  { id: 'CASH', label: 'Tunai / Kasir' },
+  { id: 'QRIS', label: 'QRIS' },
+  { id: 'EWALLET', label: 'E-Wallet' },
+  { id: 'BANK_TRANSFER', label: 'Transfer Bank' },
+];
+
 export default function CartDrawer({ open, onClose }) {
   const { items, estimatedTotal, updateQuantity, removeItem, clearCart, saveOrderCode } = useCart();
   const navigate = useNavigate();
@@ -12,11 +19,15 @@ export default function CartDrawer({ open, onClose }) {
   const [customerPhone, setCustomerPhone] = useState('');
   const [orderType, setOrderType] = useState('takeaway');
   const [tableOrAddress, setTableOrAddress] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [paymentProof, setPaymentProof] = useState(null);
   const [orderNote, setOrderNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!open) return null;
+
+  const isNonCash = paymentMethod !== 'CASH';
 
   async function handleCheckout(e) {
     e.preventDefault();
@@ -29,25 +40,43 @@ export default function CartDrawer({ open, onClose }) {
 
     setSubmitting(true);
     try {
-      const payload = {
-        customer_name: customerName.trim(),
-        customer_phone: customerPhone.trim(),
-        order_type: orderType,
-        table_or_address: tableOrAddress.trim(),
-        order_note: orderNote.trim(),
-        items: items.map((item) => ({
-          menu_id: item.menu_id,
-          broth_type: item.broth_type,
-          spicy_level: item.spicy_level,
-          quantity: item.quantity,
-          toppings: item.toppings || [],
-          item_note: item.item_note,
-        })),
-      };
+      const normalizedItems = items.map((item) => ({
+        menu_id: item.menu_id,
+        broth_type: item.broth_type,
+        spicy_level: item.spicy_level,
+        quantity: item.quantity,
+        toppings: item.toppings || [],
+        item_note: item.item_note,
+      }));
+
+      let payload;
+      if (isNonCash && paymentProof) {
+        const formData = new FormData();
+        formData.append('customer_name', customerName.trim());
+        formData.append('customer_phone', customerPhone.trim());
+        formData.append('order_type', orderType);
+        formData.append('table_or_address', tableOrAddress.trim());
+        formData.append('payment_method', paymentMethod);
+        formData.append('order_note', orderNote.trim());
+        formData.append('items', JSON.stringify(normalizedItems));
+        formData.append('payment_proof', paymentProof);
+        payload = formData;
+      } else {
+        payload = {
+          customer_name: customerName.trim(),
+          customer_phone: customerPhone.trim(),
+          order_type: orderType,
+          table_or_address: tableOrAddress.trim(),
+          payment_method: paymentMethod,
+          order_note: orderNote.trim(),
+          items: normalizedItems,
+        };
+      }
 
       const res = await publicApi.createOrder(payload);
       saveOrderCode(res.order);
       clearCart();
+      setPaymentProof(null);
       onClose();
       navigate(`/track/${res.order.order_code}`, { state: { justCreated: true, order: res.order } });
     } catch (err) {
@@ -141,7 +170,7 @@ export default function CartDrawer({ open, onClose }) {
                 );
               })}
 
-              {/* Form Data Pemesan */}
+              {/* Form Data Pemesan & Pembayaran */}
               <div className="mt-5 space-y-3 border-t border-zinc-200 pt-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">
                   Data Pemesan (Tanpa Daftar Akun)
@@ -216,6 +245,79 @@ export default function CartDrawer({ open, onClose }) {
                     }
                     className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
                   />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-700">
+                    Metode Pembayaran
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {PAYMENT_METHODS.map((pm) => (
+                      <button
+                        key={pm.id}
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod(pm.id);
+                          if (pm.id === 'CASH') setPaymentProof(null);
+                        }}
+                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                          paymentMethod === pm.id
+                            ? 'border-orange-600 bg-orange-50 text-orange-700'
+                            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                        }`}
+                      >
+                        {pm.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {paymentMethod === 'QRIS' && (
+                    <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-zinc-700">
+                      <p className="font-bold text-zinc-900">QRIS Warung Seblak</p>
+                      <p className="mt-0.5 text-[11px] text-zinc-600">
+                        Scan QRIS berikut lalu lampirkan bukti bayar (bisa juga diunggah di halaman Lacak Pesanan).
+                      </p>
+                      <img
+                        src="/qris-warung.png"
+                        alt="QRIS Warung Seblak"
+                        className="mx-auto mt-2.5 h-36 w-36 rounded-lg border border-zinc-200 bg-white object-contain p-1.5"
+                      />
+                    </div>
+                  )}
+
+                  {paymentMethod === 'EWALLET' && (
+                    <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-zinc-700">
+                      <p className="font-bold text-zinc-900">GoPay / OVO / DANA / ShopeePay</p>
+                      <p className="mt-1 font-mono text-xs font-bold text-zinc-900">08xx-xxxx-xxxx</p>
+                      <p className="text-[11px] text-zinc-600">a.n. Warung Seblak</p>
+                    </div>
+                  )}
+
+                  {paymentMethod === 'BANK_TRANSFER' && (
+                    <div className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-zinc-700">
+                      <p className="font-bold text-zinc-900">Transfer Bank</p>
+                      <p className="mt-1 text-xs">
+                        <strong>BCA:</strong> <span className="font-mono font-bold">1234567890</span> (a.n. Warung Seblak)
+                      </p>
+                      <p className="mt-0.5 text-xs">
+                        <strong>BRI:</strong> <span className="font-mono font-bold">0987654321</span> (a.n. Warung Seblak)
+                      </p>
+                    </div>
+                  )}
+
+                  {isNonCash && (
+                    <div className="mt-2.5">
+                      <label className="mb-1 block text-xs font-medium text-zinc-700">
+                        Bukti Pembayaran (Opsional saat checkout)
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => setPaymentProof(e.target.files?.[0] || null)}
+                        className="w-full rounded-xl border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-zinc-700 hover:file:bg-zinc-200"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div>

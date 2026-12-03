@@ -6,6 +6,7 @@ const {
   loginAdmin,
   getAllOrders,
   updateOrderStatus,
+  updateOrderPaymentStatus,
   getAdminCatalog,
   createMenu,
   updateMenu,
@@ -23,6 +24,7 @@ router.post('/login', loginAdmin);
 
 router.get('/orders', verifyAdmin, getAllOrders);
 router.patch('/orders/:id/status', verifyAdmin, updateOrderStatus);
+router.patch('/orders/:id/payment', verifyAdmin, updateOrderPaymentStatus);
 router.get('/catalog', verifyAdmin, getAdminCatalog);
 
 router.post('/menus', verifyAdmin, uploadImage.single('image'), createMenu);

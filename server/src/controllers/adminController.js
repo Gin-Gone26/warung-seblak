@@ -30,7 +30,7 @@ function extractCloudinaryPublicId(imageUrl) {
     const idx = parsed.pathname.indexOf(uploadMarker);
     if (idx === -1) return null;
 
-    let afterUpload = parsed.pathname.slice(idx + uploadMarker.length);
+    const afterUpload = parsed.pathname.slice(idx + uploadMarker.length);
     // Hapus transformasi jika ada, lalu ambil path setelah versi v12345/
     const parts = afterUpload.split('/').filter(Boolean);
     if (parts.length > 0 && /^v\d+$/.test(parts[0])) {
@@ -158,8 +158,9 @@ async function getAllOrders(req, res) {
   try {
     let query = `
       SELECT id, order_code, customer_name, customer_phone, order_type,
-             table_or_address, order_note, total_price, status, admin_note,
-             created_at, updated_at
+             table_or_address, order_note, total_price,
+             payment_method, payment_status, payment_proof_url,
+             status, admin_note, created_at, updated_at
       FROM orders
     `;
     const params = [];
@@ -258,9 +259,10 @@ async function updateOrderStatus(req, res) {
       for (const oi of orderItems) {
         let tops = [];
         try {
-          tops = typeof oi.toppings_snapshot === 'string'
-            ? JSON.parse(oi.toppings_snapshot)
-            : oi.toppings_snapshot || [];
+          tops =
+            typeof oi.toppings_snapshot === 'string'
+              ? JSON.parse(oi.toppings_snapshot)
+              : oi.toppings_snapshot || [];
         } catch {
           tops = [];
         }
@@ -293,6 +295,45 @@ async function updateOrderStatus(req, res) {
     res.status(500).json({ message: 'Gagal memperbarui status pesanan' });
   } finally {
     connection.release();
+  }
+}
+
+async function updateOrderPaymentStatus(req, res) {
+  if (!req.body || typeof req.body !== 'object') {
+    return res.status(400).json({
+      message: 'Body request harus berupa JSON dengan header Content-Type: application/json',
+    });
+  }
+
+  const orderId = Number(req.params.id);
+  const { payment_status } = req.body;
+  const allowed = ['UNPAID', 'WAITING_VERIFICATION', 'PAID', 'REJECTED'];
+
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    return res.status(400).json({ message: 'ID pesanan tidak valid' });
+  }
+
+  if (!allowed.includes(payment_status)) {
+    return res.status(400).json({ message: 'Status pembayaran tidak valid' });
+  }
+
+  try {
+    const [result] = await db.query(
+      'UPDATE orders SET payment_status = ? WHERE id = ?',
+      [payment_status, orderId]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Pesanan tidak ditemukan' });
+    }
+
+    return res.json({
+      message: 'Status pembayaran berhasil diperbarui',
+      payment_status,
+    });
+  } catch (error) {
+    console.error('updateOrderPaymentStatus error:', error);
+    return res.status(500).json({ message: 'Gagal memperbarui status pembayaran' });
   }
 }
 
@@ -601,6 +642,7 @@ module.exports = {
   loginAdmin,
   getAllOrders,
   updateOrderStatus,
+  updateOrderPaymentStatus,
   getAdminCatalog,
   createMenu,
   updateMenu,

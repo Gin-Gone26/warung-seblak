@@ -1,5 +1,59 @@
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { v2: cloudinary } = require('cloudinary');
 const db = require('../config/db');
 const generateOrderCode = require('../utils/generateCode');
+
+const hasCloudinaryConfig = Boolean(
+  process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+);
+
+if (hasCloudinaryConfig) {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  });
+}
+
+async function savePaymentProofImage(file, folder = 'warung-seblak/payments') {
+  if (!file) return null;
+
+  if (hasCloudinaryConfig) {
+    return new Promise((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          folder,
+          resource_type: 'image',
+        },
+        (err, result) => {
+          if (err) return reject(err);
+          resolve(result?.secure_url || null);
+        }
+      );
+      uploadStream.end(file.buffer);
+    });
+  }
+
+  const uploadsDir = path.join(__dirname, '../../uploads');
+  fs.mkdirSync(uploadsDir, { recursive: true });
+
+  const extMap = {
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/gif': '.gif',
+  };
+  const ext = extMap[file.mimetype] || path.extname(file.originalname) || '.jpg';
+  const uniqueName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+  const fullPath = path.join(uploadsDir, uniqueName);
+
+  await fs.promises.writeFile(fullPath, file.buffer);
+  return `/uploads/${uniqueName}`;
+}
 
 async function getCatalog(req, res) {
   try {
@@ -46,10 +100,23 @@ function normalizeToppingsInput(item) {
   return Array.from(mapById.entries()).map(([id, quantity]) => ({ id, quantity }));
 }
 
+function parseItemsField(rawItems) {
+  if (Array.isArray(rawItems)) return rawItems;
+  if (typeof rawItems === 'string' && rawItems.trim()) {
+    try {
+      const parsed = JSON.parse(rawItems);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 async function createOrder(req, res) {
   if (!req.body || typeof req.body !== 'object') {
     return res.status(400).json({
-      message: 'Body request harus berupa JSON dengan header Content-Type: application/json',
+      message: 'Body request harus berupa JSON atau multipart/form-data',
     });
   }
 
@@ -59,8 +126,9 @@ async function createOrder(req, res) {
     order_type = 'takeaway',
     table_or_address = '',
     order_note = '',
-    items = [],
+    payment_method = 'CASH',
   } = req.body;
+  const items = parseItemsField(req.body.items);
 
   if (!customer_name || !String(customer_name).trim() || !customer_phone || !String(customer_phone).trim()) {
     return res.status(400).json({ message: 'Nama dan nomor WhatsApp wajib diisi' });
@@ -73,12 +141,16 @@ async function createOrder(req, res) {
   const validOrderTypes = ['dine_in', 'takeaway', 'delivery'];
   const normalizedOrderType = validOrderTypes.includes(order_type) ? order_type : 'takeaway';
 
+  const validPaymentMethods = ['CASH', 'QRIS', 'EWALLET', 'BANK_TRANSFER'];
+  const normalizedPaymentMethod = validPaymentMethods.includes(String(payment_method).toUpperCase())
+    ? String(payment_method).toUpperCase()
+    : 'CASH';
+
   const connection = await db.getConnection();
 
   try {
     await connection.beginTransaction();
 
-    // Kunci baris menu & topping agar stok aman dari tabrakan order bersamaan
     const [dbMenus] = await connection.query(
       'SELECT id, name, base_price, is_available FROM menus'
     );
@@ -91,7 +163,6 @@ async function createOrder(req, res) {
 
     let grandTotal = 0;
     const preparedItems = [];
-    // Akumulasi kebutuhan total stok tiap bahan across semua mangkuk dalam 1 order
     const totalToppingDeduction = new Map();
 
     for (const item of items) {
@@ -168,7 +239,6 @@ async function createOrder(req, res) {
       });
     }
 
-    // Potong stok masing-masing topping di database; otomatis set habis jika stok jadi 0
     for (const [toppingId, usedQty] of totalToppingDeduction.entries()) {
       await connection.query(
         `UPDATE toppings
@@ -177,6 +247,14 @@ async function createOrder(req, res) {
          WHERE id = ?`,
         [usedQty, usedQty, toppingId]
       );
+    }
+
+    let paymentProofUrl = null;
+    let paymentStatus = 'UNPAID';
+
+    if (normalizedPaymentMethod !== 'CASH' && req.file) {
+      paymentProofUrl = await savePaymentProofImage(req.file, 'warung-seblak/payments');
+      paymentStatus = 'WAITING_VERIFICATION';
     }
 
     let orderCode = generateOrderCode();
@@ -195,8 +273,9 @@ async function createOrder(req, res) {
 
     const [orderResult] = await connection.query(
       `INSERT INTO orders
-        (order_code, customer_name, customer_phone, order_type, table_or_address, order_note, total_price, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
+        (order_code, customer_name, customer_phone, order_type, table_or_address, order_note,
+         total_price, payment_method, payment_status, payment_proof_url, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
       [
         orderCode,
         trimmedName,
@@ -205,6 +284,9 @@ async function createOrder(req, res) {
         table_or_address ? String(table_or_address).trim() : null,
         order_note ? String(order_note).trim() : null,
         grandTotal,
+        normalizedPaymentMethod,
+        paymentStatus,
+        paymentProofUrl,
       ]
     );
 
@@ -238,6 +320,9 @@ async function createOrder(req, res) {
         customer_name: trimmedName,
         order_type: normalizedOrderType,
         total_price: grandTotal,
+        payment_method: normalizedPaymentMethod,
+        payment_status: paymentStatus,
+        payment_proof_url: paymentProofUrl,
         status: 'PENDING',
       },
     });
@@ -247,6 +332,47 @@ async function createOrder(req, res) {
     res.status(400).json({ message: error.message || 'Gagal membuat pesanan' });
   } finally {
     connection.release();
+  }
+}
+
+async function uploadPaymentProof(req, res) {
+  const code = String(req.params.code || '').trim().toUpperCase();
+
+  if (!code) {
+    return res.status(400).json({ message: 'Kode pesanan wajib dimasukkan' });
+  }
+
+  if (!req.file) {
+    return res.status(400).json({ message: 'File bukti pembayaran wajib diunggah' });
+  }
+
+  try {
+    const [rows] = await db.query(
+      'SELECT id, order_code, payment_method, payment_status FROM orders WHERE order_code = ? LIMIT 1',
+      [code]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Pesanan dengan kode tersebut tidak ditemukan' });
+    }
+
+    const proofUrl = await savePaymentProofImage(req.file, 'warung-seblak/payments');
+
+    await db.query(
+      `UPDATE orders
+       SET payment_proof_url = ?, payment_status = 'WAITING_VERIFICATION'
+       WHERE id = ?`,
+      [proofUrl, rows[0].id]
+    );
+
+    return res.json({
+      message: 'Bukti pembayaran berhasil dikirim. Menunggu verifikasi admin.',
+      payment_status: 'WAITING_VERIFICATION',
+      payment_proof_url: proofUrl,
+    });
+  } catch (error) {
+    console.error('uploadPaymentProof error:', error);
+    return res.status(500).json({ message: error.message || 'Gagal mengunggah bukti pembayaran' });
   }
 }
 
@@ -260,7 +386,8 @@ async function trackOrder(req, res) {
   try {
     const [orders] = await db.query(
       `SELECT id, order_code, customer_name, order_type, table_or_address, order_note,
-              total_price, status, admin_note, created_at, updated_at
+              total_price, payment_method, payment_status, payment_proof_url,
+              status, admin_note, created_at, updated_at
        FROM orders
        WHERE order_code = ?`,
       [code]
@@ -296,5 +423,6 @@ async function trackOrder(req, res) {
 module.exports = {
   getCatalog,
   createOrder,
+  uploadPaymentProof,
   trackOrder,
 };

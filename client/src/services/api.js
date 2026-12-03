@@ -38,6 +38,11 @@ export const publicApi = {
   getCatalog: () => request('/catalog'),
   createOrder: (payload) => request('/orders', { method: 'POST', body: payload }),
   trackOrder: (code) => request(`/orders/track/${encodeURIComponent(code)}`),
+  uploadPaymentProof: (code, formData) =>
+    request(`/orders/${encodeURIComponent(code)}/payment-proof`, {
+      method: 'POST',
+      body: formData,
+    }),
 };
 
 export const adminApi = {
@@ -46,6 +51,8 @@ export const adminApi = {
     request(`/admin/orders?status=${encodeURIComponent(status)}`, { token }),
   updateOrderStatus: (token, orderId, payload) =>
     request(`/admin/orders/${orderId}/status`, { method: 'PATCH', body: payload, token }),
+  updateOrderPayment: (token, orderId, payload) =>
+    request(`/admin/orders/${orderId}/payment`, { method: 'PATCH', body: payload, token }),
   getCatalog: (token) => request('/admin/catalog', { token }),
   createMenu: (token, payload) =>
     request('/admin/menus', { method: 'POST', body: payload, token }),
