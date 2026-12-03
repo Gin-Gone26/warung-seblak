@@ -1,0 +1,1192 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { adminApi, getAssetUrl } from '../../services/api';
+import {
+  formatBroth,
+  formatOrderType,
+  formatRupiah,
+  formatStatus,
+  formatToppingsSummary,
+  parseToppingsSnapshot,
+} from '../../utils/format';
+
+const STATUS_FILTERS = ['ALL', 'PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
+const NEXT_STATUS_OPTIONS = ['PENDING', 'COOKING', 'READY', 'ON_DELIVERY', 'COMPLETED', 'CANCELLED'];
+const TOPPING_CATEGORIES = [
+  'Kerupuk & Mie',
+  'Ceker & Tulang',
+  'Bakso, Aci & Frozen',
+  'Sayuran & Jamur',
+  'Protein & Lainnya',
+];
+
+export default function AdminDashboardPage() {
+  const navigate = useNavigate();
+  const token = localStorage.getItem('seblak_admin_token');
+
+  const [tab, setTab] = useState('orders');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [orders, setOrders] = useState([]);
+  const [menus, setMenus] = useState([]);
+  const [toppings, setToppings] = useState([]);
+  const [stockDrafts, setStockDrafts] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [feedback, setFeedback] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Modal Tambah Menu
+  const [showAddMenuModal, setShowAddMenuModal] = useState(false);
+  const [newMenuName, setNewMenuName] = useState('');
+  const [newMenuDesc, setNewMenuDesc] = useState('');
+  const [newMenuPrice, setNewMenuPrice] = useState('');
+  const [newMenuImage, setNewMenuImage] = useState(null);
+
+  // Modal Tambah Bahan Prasmanan
+  const [showAddToppingModal, setShowAddToppingModal] = useState(false);
+  const [newToppingName, setNewToppingName] = useState('');
+  const [newToppingCategory, setNewToppingCategory] = useState(TOPPING_CATEGORIES[0]);
+  const [newToppingPrice, setNewToppingPrice] = useState('');
+  const [newToppingStock, setNewToppingStock] = useState('');
+  const [newToppingDailyStock, setNewToppingDailyStock] = useState('');
+  const [newToppingImage, setNewToppingImage] = useState(null);
+
+  // Modal Edit Menu
+  const [editingMenu, setEditingMenu] = useState(null);
+  const [editMenuName, setEditMenuName] = useState('');
+  const [editMenuDesc, setEditMenuDesc] = useState('');
+  const [editMenuPrice, setEditMenuPrice] = useState('');
+  const [editMenuImage, setEditMenuImage] = useState(null);
+
+  // Modal Edit Bahan Prasmanan
+  const [editingTopping, setEditingTopping] = useState(null);
+  const [editToppingName, setEditToppingName] = useState('');
+  const [editToppingCategory, setEditToppingCategory] = useState(TOPPING_CATEGORIES[0]);
+  const [editToppingPrice, setEditToppingPrice] = useState('');
+  const [editToppingStock, setEditToppingStock] = useState('');
+  const [editToppingDailyStock, setEditToppingDailyStock] = useState('');
+  const [editToppingImage, setEditToppingImage] = useState(null);
+
+  useEffect(() => {
+    if (!token) {
+      navigate('/admin');
+    }
+  }, [token, navigate]);
+
+  const loadOrders = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await adminApi.getOrders(token, statusFilter);
+      setOrders(data.orders || []);
+    } catch (err) {
+      if (err.message.toLowerCase().includes('token')) {
+        localStorage.removeItem('seblak_admin_token');
+        navigate('/admin');
+      } else {
+        setErrorMsg(err.message || 'Gagal memuat pesanan');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [token, statusFilter, navigate]);
+
+  const loadCatalog = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await adminApi.getCatalog(token);
+      setMenus(data.menus || []);
+      const loadedToppings = data.toppings || [];
+      setToppings(loadedToppings);
+      const initialDrafts = {};
+      for (const t of loadedToppings) {
+        initialDrafts[t.id] = {
+          stock: String(t.stock ?? 0),
+          daily_stock: String(t.daily_stock ?? 0),
+        };
+      }
+      setStockDrafts(initialDrafts);
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal memuat katalog');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (tab === 'orders') {
+      loadOrders();
+    } else {
+      loadCatalog();
+    }
+  }, [tab, loadOrders, loadCatalog]);
+
+  async function handleStatusChange(orderId, nextStatus) {
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      await adminApi.updateOrderStatus(token, orderId, { status: nextStatus });
+      setFeedback(`Status pesanan #${orderId} diubah menjadi ${formatStatus(nextStatus).label}`);
+      loadOrders();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  function resetAddMenuForm() {
+    setNewMenuName('');
+    setNewMenuDesc('');
+    setNewMenuPrice('');
+    setNewMenuImage(null);
+  }
+
+  async function handleAddMenu(e) {
+    e.preventDefault();
+    setFeedback('');
+    setErrorMsg('');
+    if (!newMenuName.trim() || newMenuPrice === '') return;
+
+    try {
+      const formData = new FormData();
+      formData.append('name', newMenuName.trim());
+      formData.append('description', newMenuDesc.trim());
+      formData.append('base_price', String(Number(newMenuPrice)));
+      if (newMenuImage) {
+        formData.append('image', newMenuImage);
+      }
+
+      await adminApi.createMenu(token, formData);
+      resetAddMenuForm();
+      setShowAddMenuModal(false);
+      setFeedback('Menu baru berhasil ditambahkan');
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  function openEditMenu(m) {
+    setEditingMenu(m);
+    setEditMenuName(m.name || '');
+    setEditMenuDesc(m.description || '');
+    setEditMenuPrice(String(m.base_price ?? 0));
+    setEditMenuImage(null);
+  }
+
+  async function handleSaveEditMenu(e) {
+    e.preventDefault();
+    if (!editingMenu) return;
+    setFeedback('');
+    setErrorMsg('');
+
+    try {
+      const formData = new FormData();
+      formData.append('name', editMenuName.trim());
+      formData.append('description', editMenuDesc.trim());
+      formData.append('base_price', String(Number(editMenuPrice)));
+      if (editMenuImage) {
+        formData.append('image', editMenuImage);
+      }
+
+      await adminApi.updateMenu(token, editingMenu.id, formData);
+      setEditingMenu(null);
+      setFeedback('Menu berhasil diperbarui');
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleDeleteMenu(m) {
+    if (!window.confirm(`Hapus menu "${m.name}"?`)) return;
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      await adminApi.deleteMenu(token, m.id);
+      setFeedback(`Menu "${m.name}" dihapus`);
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  function resetAddToppingForm() {
+    setNewToppingName('');
+    setNewToppingCategory(TOPPING_CATEGORIES[0]);
+    setNewToppingPrice('');
+    setNewToppingStock('');
+    setNewToppingDailyStock('');
+    setNewToppingImage(null);
+  }
+
+  async function handleAddTopping(e) {
+    e.preventDefault();
+    setFeedback('');
+    setErrorMsg('');
+    if (!newToppingName.trim() || newToppingPrice === '') return;
+
+    try {
+      const initialStockVal =
+        newToppingStock !== '' ? Math.max(0, Number(newToppingStock) || 0) : 0;
+      const dailyStockVal =
+        newToppingDailyStock !== ''
+          ? Math.max(0, Number(newToppingDailyStock) || 0)
+          : initialStockVal;
+
+      const formData = new FormData();
+      formData.append('name', newToppingName.trim());
+      formData.append('category', newToppingCategory);
+      formData.append('price', String(Number(newToppingPrice)));
+      formData.append('stock', String(initialStockVal));
+      formData.append('daily_stock', String(dailyStockVal));
+      if (newToppingImage) {
+        formData.append('image', newToppingImage);
+      }
+
+      await adminApi.createTopping(token, formData);
+      resetAddToppingForm();
+      setShowAddToppingModal(false);
+      setFeedback(
+        `Bahan "${newToppingName.trim()}" ditambahkan (stok awal: ${initialStockVal}, harian: ${dailyStockVal})`
+      );
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  function openEditTopping(t) {
+    setEditingTopping(t);
+    setEditToppingName(t.name || '');
+    setEditToppingCategory(t.category || TOPPING_CATEGORIES[0]);
+    setEditToppingPrice(String(t.price ?? 0));
+    setEditToppingStock(String(t.stock ?? 0));
+    setEditToppingDailyStock(String(t.daily_stock ?? t.stock ?? 0));
+    setEditToppingImage(null);
+  }
+
+  async function handleSaveEditTopping(e) {
+    e.preventDefault();
+    if (!editingTopping) return;
+    setFeedback('');
+    setErrorMsg('');
+
+    try {
+      const formData = new FormData();
+      formData.append('name', editToppingName.trim());
+      formData.append('category', editToppingCategory);
+      formData.append('price', String(Number(editToppingPrice)));
+      formData.append('stock', String(Math.max(0, Number(editToppingStock) || 0)));
+      formData.append(
+        'daily_stock',
+        String(
+          editToppingDailyStock !== ''
+            ? Math.max(0, Number(editToppingDailyStock) || 0)
+            : Math.max(0, Number(editToppingStock) || 0)
+        )
+      );
+      if (editToppingImage) {
+        formData.append('image', editToppingImage);
+      }
+
+      await adminApi.updateTopping(token, editingTopping.id, formData);
+      setEditingTopping(null);
+      setFeedback('Bahan prasmanan berhasil diperbarui');
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleDeleteTopping(t) {
+    if (!window.confirm(`Hapus bahan "${t.name}"?`)) return;
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      await adminApi.deleteTopping(token, t.id);
+      setFeedback(`Bahan "${t.name}" dihapus`);
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleSaveStock(toppingId, toppingName) {
+    const draft = stockDrafts[toppingId];
+    if (!draft) return;
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      await adminApi.updateToppingStock(token, toppingId, {
+        stock: Number(draft.stock),
+        daily_stock: Number(draft.daily_stock),
+      });
+      setFeedback(`Stok "${toppingName}" diperbarui menjadi ${draft.stock} porsi`);
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  async function handleResetAllDailyStocks() {
+    setFeedback('');
+    setErrorMsg('');
+    try {
+      await adminApi.resetDailyStocks(token);
+      setFeedback('Semua stok bahan berhasil di-reset ke kuota harian!');
+      loadCatalog();
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('seblak_admin_token');
+    localStorage.removeItem('seblak_admin_name');
+    navigate('/admin');
+  }
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-8">
+      {/* Header 1-Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-zinc-900">Dashboard Admin</h1>
+          <p className="text-xs text-zinc-500">
+            Kelola antrean pesanan, paket mangkuk, dan stok bahan prasmanan
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('orders')}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === 'orders'
+                ? 'bg-orange-600 text-white'
+                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            Antrean Pesanan
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('catalog')}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+              tab === 'catalog'
+                ? 'bg-orange-600 text-white'
+                : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+            }`}
+          >
+            Menu & Stok Bahan
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rounded-xl border border-zinc-200 px-3.5 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-100"
+          >
+            Keluar
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+          {feedback}
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+          {errorMsg}
+        </div>
+      )}
+
+      {tab === 'orders' ? (
+        <section className="mt-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {STATUS_FILTERS.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                    statusFilter === st
+                      ? 'bg-zinc-900 text-white'
+                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                  }`}
+                >
+                  {st === 'ALL' ? 'Semua' : formatStatus(st).label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={loadOrders}
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+            >
+              Refresh Antrean
+            </button>
+          </div>
+
+          {loading ? (
+            <p className="py-10 text-center text-sm text-zinc-500">Memuat pesanan...</p>
+          ) : orders.length === 0 ? (
+            <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500">
+              Belum ada pesanan pada filter ini.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {orders.map((ord) => {
+                const st = formatStatus(ord.status);
+                return (
+                  <div
+                    key={ord.id}
+                    className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-mono text-base font-extrabold text-zinc-900">
+                            {ord.order_code}
+                          </span>
+                          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${st.tone}`}>
+                            {st.label}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-600">
+                          <strong>{ord.customer_name}</strong> ({ord.customer_phone}) ·{' '}
+                          {formatOrderType(ord.order_type)}
+                          {ord.table_or_address ? ` · ${ord.table_or_address}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <label className="text-xs font-semibold text-zinc-600">Ubah Status:</label>
+                        <select
+                          value={ord.status}
+                          onChange={(e) => handleStatusChange(ord.id, e.target.value)}
+                          className="rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-500"
+                        >
+                          {NEXT_STATUS_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {formatStatus(opt).label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 space-y-2">
+                      {(ord.items || []).map((item) => {
+                        const tops = parseToppingsSnapshot(item.toppings_snapshot);
+                        const toppingText = formatToppingsSummary(tops);
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between rounded-xl bg-zinc-50 px-3.5 py-2 text-xs"
+                          >
+                            <div>
+                              <span className="font-bold text-zinc-900">
+                                {item.quantity}x {item.menu_name}
+                              </span>{' '}
+                              <span className="text-zinc-600">
+                                ({formatBroth(item.broth_type)}, Lv.{item.spicy_level})
+                              </span>
+                              {toppingText && (
+                                <span className="ml-1.5 font-medium text-orange-700">
+                                  + {toppingText}
+                                </span>
+                              )}
+                              {item.item_note && (
+                                <p className="mt-0.5 italic text-zinc-500">Note: {item.item_note}</p>
+                              )}
+                            </div>
+                            <span className="font-bold text-zinc-900">
+                              {formatRupiah(item.subtotal)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between pt-2 text-xs">
+                      <span className="text-zinc-500">
+                        {ord.order_note ? `Catatan order: ${ord.order_note}` : ''}
+                      </span>
+                      <span className="text-sm font-extrabold text-zinc-900">
+                        Total: {formatRupiah(ord.total_price)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="mt-6 space-y-6">
+          {/* Blok 1: Paket / Dasar Mangkuk */}
+          <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3.5">
+              <div>
+                <h2 className="text-base font-bold text-zinc-900">Paket / Dasar Mangkuk</h2>
+                <p className="text-xs text-zinc-500">
+                  Daftar paket dasar atau mangkuk prasmanan yang tampil di halaman utama
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetAddMenuForm();
+                  setShowAddMenuModal(true);
+                }}
+                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-600"
+              >
+                + Tambah Menu
+              </button>
+            </div>
+
+            <div className="mt-3 divide-y divide-zinc-100">
+              {menus.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {m.image_url ? (
+                      <img
+                        src={getAssetUrl(m.image_url)}
+                        alt={m.name}
+                        className="h-11 w-11 shrink-0 rounded-xl border border-zinc-200 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-orange-200 bg-orange-50 text-xs font-extrabold text-orange-700">
+                        {m.name.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-zinc-900">{m.name}</p>
+                      <p className="text-zinc-500">
+                        {formatRupiah(m.base_price)}
+                        {m.description ? ` · ${m.description}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditMenu(m)}
+                      className="rounded-lg border border-zinc-300 px-3 py-1.5 font-semibold text-zinc-700 hover:bg-zinc-100"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMenu(m)}
+                      className="rounded-lg border border-red-200 px-3 py-1.5 font-semibold text-red-600 hover:bg-red-50"
+                    >
+                      Hapus
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await adminApi.toggleMenu(token, m.id);
+                        loadCatalog();
+                      }}
+                      className={`rounded-lg px-3 py-1.5 font-bold ${
+                        m.is_available
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-red-100 text-red-700'
+                      }`}
+                    >
+                      {m.is_available ? 'Tersedia' : 'Habis'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Blok 2: Stok Bahan Prasmanan */}
+          <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3.5">
+              <div>
+                <h2 className="text-base font-bold text-zinc-900">Stok Bahan Prasmanan</h2>
+                <p className="text-xs text-zinc-500">
+                  Stok berkurang otomatis saat dipesan · Kembalikan ke kuota harian dengan 1 klik
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleResetAllDailyStocks}
+                  className="rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2 text-xs font-bold text-orange-800 hover:bg-orange-100"
+                >
+                  Reset Stok Harian (1 Klik)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetAddToppingForm();
+                    setShowAddToppingModal(true);
+                  }}
+                  className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-600"
+                >
+                  + Tambah Bahan Prasmanan
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 divide-y divide-zinc-100">
+              {toppings.map((t) => {
+                const draft = stockDrafts[t.id] || {
+                  stock: String(t.stock ?? 0),
+                  daily_stock: String(t.daily_stock ?? 0),
+                };
+                const outOfStock = !t.is_available || Number(t.stock) <= 0;
+
+                return (
+                  <div
+                    key={t.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                  >
+                    <div className="flex items-center gap-3">
+                      {t.image_url ? (
+                        <img
+                          src={getAssetUrl(t.image_url)}
+                          alt={t.name}
+                          className="h-11 w-11 shrink-0 rounded-xl border border-zinc-200 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-dashed border-orange-200 bg-orange-50 text-xs font-extrabold text-orange-700">
+                          {t.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="font-bold text-zinc-900">{t.name}</p>
+                          <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
+                            {t.category || 'umum'}
+                          </span>
+                        </div>
+                        <p className="text-zinc-500">+{formatRupiah(t.price)}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex items-center gap-1 text-[11px] text-zinc-600">
+                        <span>Sisa:</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={draft.stock}
+                          onChange={(e) =>
+                            setStockDrafts((prev) => ({
+                              ...prev,
+                              [t.id]: { ...draft, stock: e.target.value },
+                            }))
+                          }
+                          className="w-16 rounded-lg border border-zinc-300 px-2 py-1 text-center font-bold text-zinc-900"
+                        />
+                      </label>
+
+                      <label className="flex items-center gap-1 text-[11px] text-zinc-600">
+                        <span>Harian:</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={draft.daily_stock}
+                          onChange={(e) =>
+                            setStockDrafts((prev) => ({
+                              ...prev,
+                              [t.id]: { ...draft, daily_stock: e.target.value },
+                            }))
+                          }
+                          className="w-16 rounded-lg border border-zinc-300 px-2 py-1 text-center font-semibold text-zinc-700"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => handleSaveStock(t.id, t.name)}
+                        className="rounded-lg bg-zinc-900 px-2.5 py-1.5 font-bold text-white hover:bg-orange-600"
+                      >
+                        Simpan
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openEditTopping(t)}
+                        className="rounded-lg border border-zinc-300 px-2.5 py-1.5 font-semibold text-zinc-700 hover:bg-zinc-100"
+                      >
+                        Edit
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTopping(t)}
+                        className="rounded-lg border border-red-200 px-2.5 py-1.5 font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        Hapus
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await adminApi.toggleTopping(token, t.id);
+                          loadCatalog();
+                        }}
+                        className={`rounded-lg px-2.5 py-1.5 font-bold ${
+                          !outOfStock
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-red-100 text-red-700'
+                        }`}
+                      >
+                        {!outOfStock ? 'Tersedia' : 'Habis'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Modal Tambah Menu */}
+      {showAddMenuModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleAddMenu}
+            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="border-b border-zinc-100 pb-2.5">
+              <h3 className="text-base font-bold text-zinc-900">Tambah Menu / Dasar Mangkuk</h3>
+              <p className="text-[11px] text-zinc-500">
+                Lengkapi detail paket dasar atau wadah mangkuk prasmanan
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Nama Menu / Wadah *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Mis. Seblak Original"
+                value={newMenuName}
+                onChange={(e) => setNewMenuName(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+              <span className="mt-0.5 block text-[10px] text-zinc-400">
+                Judul paket atau mangkuk yang dipilih pembeli
+              </span>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Harga Dasar (Rp) *
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                placeholder="Mis. 12000"
+                value={newMenuPrice}
+                onChange={(e) => setNewMenuPrice(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+              <span className="mt-0.5 block text-[10px] text-zinc-400">
+                Isi 0 jika mangkuk kosong prasmanan
+              </span>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Deskripsi Singkat
+              </label>
+              <input
+                type="text"
+                placeholder="Mis. Kuah kencur gurih dengan kerupuk & sayur"
+                value={newMenuDesc}
+                onChange={(e) => setNewMenuDesc(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+              <span className="mt-0.5 block text-[10px] text-zinc-400">
+                Penjelasan singkat isi paket untuk pembeli (opsional)
+              </span>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Foto Menu (Opsional)
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setNewMenuImage(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-zinc-700 hover:file:bg-zinc-200"
+              />
+              <span className="mt-0.5 block text-[10px] text-zinc-400">
+                Format JPG, PNG, atau WEBP
+              </span>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddMenuModal(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700"
+              >
+                + Tambah Menu
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Tambah Bahan Prasmanan */}
+      {showAddToppingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleAddTopping}
+            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <div className="border-b border-zinc-100 pb-2.5">
+              <h3 className="text-base font-bold text-zinc-900">Tambah Bahan Prasmanan</h3>
+              <p className="text-[11px] text-zinc-500">
+                Atur kategori, harga per porsi, serta stok awal sesuai kebutuhan
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Nama Bahan / Topping *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Mis. Chikuwa / Ceker Ayam"
+                value={newToppingName}
+                onChange={(e) => setNewToppingName(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+              <span className="mt-0.5 block text-[10px] text-zinc-400">
+                Nama bahan yang tampil di daftar prasmanan
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Kategori Bahan *
+                </label>
+                <select
+                  value={newToppingCategory}
+                  onChange={(e) => setNewToppingCategory(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs"
+                >
+                  {TOPPING_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-0.5 block text-[10px] text-zinc-400">
+                  Kelompok filter bahan pembeli
+                </span>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Harga / Porsi (Rp) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  placeholder="Mis. 3000"
+                  value={newToppingPrice}
+                  onChange={(e) => setNewToppingPrice(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+                />
+                <span className="mt-0.5 block text-[10px] text-zinc-400">
+                  Biaya per 1x ambil bahan
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Stok Awal Hari Ini
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Mis. 20"
+                  value={newToppingStock}
+                  onChange={(e) => setNewToppingStock(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+                />
+                <span className="mt-0.5 block text-[10px] text-zinc-400">
+                  Jumlah porsi siap jual saat ini
+                </span>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Target Stok Harian
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Sama dgn stok awal"
+                  value={newToppingDailyStock}
+                  onChange={(e) => setNewToppingDailyStock(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+                />
+                <span className="mt-0.5 block text-[10px] text-zinc-400">
+                  Dipakai saat klik Reset Harian
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Foto Bahan / Topping (Opsional)
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setNewToppingImage(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 file:mr-2.5 file:rounded-lg file:border-0 file:bg-zinc-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-zinc-700 hover:file:bg-zinc-200"
+              />
+              <span className="mt-0.5 block text-[10px] text-zinc-400">
+                Foto bahan agar mudah dikenali pembeli
+              </span>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddToppingModal(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700"
+              >
+                + Tambah Bahan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Edit Menu */}
+      {editingMenu && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleSaveEditMenu}
+            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <h3 className="text-base font-bold text-zinc-900">Edit Menu / Dasar Mangkuk</h3>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Nama Menu / Wadah *
+              </label>
+              <input
+                type="text"
+                required
+                value={editMenuName}
+                onChange={(e) => setEditMenuName(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Harga Dasar (Rp) *
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                value={editMenuPrice}
+                onChange={(e) => setEditMenuPrice(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Deskripsi Singkat
+              </label>
+              <input
+                type="text"
+                value={editMenuDesc}
+                onChange={(e) => setEditMenuDesc(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Ganti Foto Menu (Opsional)
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setEditMenuImage(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-zinc-200 px-3 py-1.5 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingMenu(null)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-600"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700"
+              >
+                Simpan Perubahan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Edit Bahan Prasmanan */}
+      {editingTopping && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <form
+            onSubmit={handleSaveEditTopping}
+            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl"
+          >
+            <h3 className="text-base font-bold text-zinc-900">Edit Bahan Prasmanan</h3>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Nama Bahan / Topping *
+              </label>
+              <input
+                type="text"
+                required
+                value={editToppingName}
+                onChange={(e) => setEditToppingName(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Kategori Bahan *
+              </label>
+              <select
+                value={editToppingCategory}
+                onChange={(e) => setEditToppingCategory(e.target.value)}
+                className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs"
+              >
+                {TOPPING_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Harga / Porsi *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  value={editToppingPrice}
+                  onChange={(e) => setEditToppingPrice(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Stok Saat Ini
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  value={editToppingStock}
+                  onChange={(e) => setEditToppingStock(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Target Harian
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editToppingDailyStock}
+                  onChange={(e) => setEditToppingDailyStock(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                Ganti Foto Bahan (Opsional)
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setEditToppingImage(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-zinc-200 px-3 py-1.5 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingTopping(null)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-600"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700"
+              >
+                Simpan Perubahan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </main>
+  );
+}
