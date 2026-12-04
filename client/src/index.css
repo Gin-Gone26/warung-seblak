@@ -6,6 +6,7 @@
   /* 60% Warm Ivory / Off-White */
   --bg-page: #faf6f0;
   --bg-surface: #fffdf9;
+  --bg-surface-glass: rgba(255, 253, 249, 0.94);
   --text-primary: #27201c;
   --text-secondary: #6e5d53;
 
@@ -27,6 +28,7 @@
   /* 60% Deep Espresso / Roasted Cocoa */
   --bg-page: #181311;
   --bg-surface: #231c19;
+  --bg-surface-glass: rgba(35, 28, 25, 0.94);
   --text-primary: #f5ede4;
   --text-secondary: #b8a69b;
 
@@ -69,15 +71,40 @@ body {
   background-color: var(--bg-surface);
 }
 
-/* Permukaan sekunder, filter, ringkasan & highlight lembut (30%) */
+.bg-white\/95,
+.bg-white\/90,
+.bg-white\/80 {
+  background-color: var(--bg-surface-glass);
+}
+
+/* Permukaan sekunder, filter, hero banner, placeholder gambar & highlight lembut (30%) */
 .bg-zinc-100,
 .bg-zinc-50\/70,
+.bg-amber-50,
 .bg-amber-50\/70,
 .bg-amber-50\/50,
 .bg-amber-50\/40,
+.bg-amber-100\/60,
 .bg-orange-50,
+.bg-orange-50\/80,
 .bg-orange-50\/70,
-.bg-orange-50\/50 {
+.bg-orange-50\/50,
+.bg-orange-100\/60,
+.bg-orange-100\/50 {
+  background-color: var(--bg-secondary);
+}
+
+/* Override gradien hero banner di Dark Mode agar tidak putih terang */
+.dark [class*="from-orange-50"],
+.dark [class*="from-amber-50"] {
+  background-image: linear-gradient(135deg, #2b211c 0%, #231c19 100%) !important;
+  background-color: var(--bg-surface) !important;
+}
+
+/* Override kotak placeholder kartu menu/topping di Dark Mode */
+.dark [class*="bg-orange-50"],
+.dark [class*="bg-amber-50"],
+.dark [class*="bg-orange-100"] {
   background-color: var(--bg-secondary);
 }
 
@@ -95,9 +122,11 @@ body {
 .border-zinc-200,
 .border-zinc-200\/90,
 .border-zinc-300,
+.border-amber-100,
 .border-amber-200,
 .border-amber-200\/80,
 .border-amber-300,
+.border-orange-100,
 .border-orange-200,
 .border-orange-300 {
   border-color: var(--border-subtle);
