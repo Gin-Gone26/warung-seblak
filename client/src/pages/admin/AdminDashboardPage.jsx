@@ -130,7 +130,7 @@ export default function AdminDashboardPage() {
 
   // State Modal Unduh Rekapan
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [exportFormat, setExportFormat] = useState('csv'); // 'csv' | 'pdf'
+  const [exportFormat, setExportFormat] = useState('csv');
   const [exportPeriod, setExportPeriod] = useState('daily');
   const [exportStartDate, setExportStartDate] = useState('');
   const [exportEndDate, setExportEndDate] = useState('');
@@ -382,7 +382,7 @@ export default function AdminDashboardPage() {
 
     const rows = [
       ['WARUNG SEBLAK — LAPORAN REKAP PEMASUKAN'],
-      ['Kelompok Periode', periodLabel],
+      ['Kelompok Baris', periodLabel],
       ['Rentang Tanggal', dateRangeLabel],
       ['Filter Pembayaran', paymentFilterLabel],
       ['Tanggal Cetak / Unduh', new Date().toLocaleString('id-ID')],
@@ -632,9 +632,6 @@ export default function AdminDashboardPage() {
               font-size: 10px;
               color: #7c6b60;
             }
-            .page-num::after {
-              content: "Halaman " counter(page) " dari " counter(pages);
-            }
           </style>
         </head>
         <body>
@@ -651,7 +648,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div class="filter-bar">
-            <div class="filter-item"><strong>Periode:</strong> ${escapeHtml(periodLabel)}</div>
+            <div class="filter-item"><strong>Kelompok Baris:</strong> ${escapeHtml(periodLabel)}</div>
             <div class="filter-item"><strong>Rentang Tanggal:</strong> ${escapeHtml(dateRangeLabel)}</div>
             <div class="filter-item"><strong>Status Bayar:</strong> ${escapeHtml(paymentFilterLabel)}</div>
           </div>
@@ -713,7 +710,7 @@ export default function AdminDashboardPage() {
 
           <div class="doc-footer">
             <span>Warung Seblak — Dokumen Internal Rekap Pemasukan</span>
-            <span class="page-num"></span>
+            <span>${escapeHtml(periodLabel)} (${escapeHtml(dateRangeLabel)})</span>
           </div>
 
           <script>
@@ -752,7 +749,6 @@ export default function AdminDashboardPage() {
         breakdown: data.breakdown || [],
       };
 
-      // Sinkronkan filter di halaman utama agar sesuai dengan pilihan unduhan
       setRecapPeriod(exportPeriod);
       setRecapStartDate(exportStartDate);
       setRecapEndDate(exportEndDate);
@@ -1092,7 +1088,6 @@ export default function AdminDashboardPage() {
 
   return (
     <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-7">
-      {/* Header Utama: 1 baris di desktop, burger menu + toggle tema di mobile */}
       <header className="relative border-b border-zinc-200 pb-4">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -1109,7 +1104,6 @@ export default function AdminDashboardPage() {
             </p>
           </div>
 
-          {/* Navigasi Desktop (Sejajar 1 Baris) */}
           <div className="hidden items-center gap-1.5 lg:flex">
             {navItems.map((item) => (
               <button
@@ -1163,7 +1157,6 @@ export default function AdminDashboardPage() {
             </button>
           </div>
 
-          {/* Kontrol Mobile/Tablet: Badge order masuk + Toggle Tema + Tombol Burger */}
           <div className="flex items-center gap-1.5 lg:hidden">
             {pendingCount > 0 && (
               <button
@@ -1203,7 +1196,6 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Dropdown Menu Burger di Mobile/Tablet */}
         {mobileMenuOpen && (
           <div className="mt-3 space-y-1.5 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-lg lg:hidden">
             {navItems.map((item) => (
@@ -1259,7 +1251,6 @@ export default function AdminDashboardPage() {
         )}
       </header>
 
-      {/* Banner Alert Pesanan Baru Masuk */}
       {newOrderAlert && (
         <div className="mt-4 flex flex-col gap-2.5 rounded-2xl border border-orange-300 bg-orange-50 px-4 py-3 text-xs text-zinc-900 shadow-xs sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -1700,7 +1691,6 @@ export default function AdminDashboardPage() {
         </section>
       )}
 
-      {/* Modal Pilihan Periode & Format Unduh Rekapan */}
       {exportModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
@@ -1710,7 +1700,7 @@ export default function AdminDashboardPage() {
             <div className="border-b border-zinc-100 pb-3">
               <h3 className="text-base font-extrabold text-zinc-900">Unduh Rekapan Pemasukan</h3>
               <p className="mt-0.5 text-xs text-zinc-500">
-                Pilih format file, kelompok periode, dan rentang tanggal yang ingin diunduh
+                Pilih format file, kelompok baris rekap, dan rentang tanggal yang ingin diunduh
               </p>
             </div>
 
@@ -1744,7 +1734,7 @@ export default function AdminDashboardPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-bold text-zinc-700">
-                Kelompok Periode
+                Kelompok Baris Rekap
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {RECAP_PERIODS.map((p) => (
@@ -1762,6 +1752,9 @@ export default function AdminDashboardPage() {
                   </button>
                 ))}
               </div>
+              <p className="mt-1 text-[10px] text-zinc-500">
+                Pilih &ldquo;Per Hari&rdquo; agar baris tabel dipecah per tanggal dalam rentang yang dipilih.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -2248,7 +2241,6 @@ export default function AdminDashboardPage() {
         </section>
       )}
 
-      {/* Modal Tambah Menu */}
       {showAddMenuModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
@@ -2347,7 +2339,6 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Modal Tambah Bahan Prasmanan */}
       {showAddToppingModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
@@ -2488,7 +2479,6 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Modal Edit Menu */}
       {editingMenu && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
@@ -2567,7 +2557,6 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Modal Edit Bahan Prasmanan */}
       {editingTopping && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
