@@ -1,1 +1,201 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+
+  /* 60% Warm Ivory / Off-White */
+  --bg-page: #faf6f0;
+  --bg-surface: #fffdf9;
+  --text-primary: #27201c;
+  --text-secondary: #6e5d53;
+
+  /* 30% Soft Terracotta / Cream Peach */
+  --bg-secondary: #f6e6d8;
+  --bg-secondary-hover: #eed6c2;
+  --border-subtle: #e5cbb6;
+
+  /* 10% Chili Crimson / Burnt Red */
+  --accent-primary: #b91c1c;
+  --accent-primary-hover: #991b1b;
+  --accent-soft-bg: #fee2e2;
+  --accent-soft-text: #991b1b;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* 60% Deep Espresso / Roasted Cocoa */
+  --bg-page: #181311;
+  --bg-surface: #231c19;
+  --text-primary: #f5ede4;
+  --text-secondary: #b8a69b;
+
+  /* 30% Smoked Terracotta / Warm Umber */
+  --bg-secondary: #2f2520;
+  --bg-secondary-hover: #3b2e28;
+  --border-subtle: #473730;
+
+  /* 10% Warm Chili Red */
+  --accent-primary: #dc2626;
+  --accent-primary-hover: #ef4444;
+  --accent-soft-bg: #451a1a;
+  --accent-soft-text: #fca5a5;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.theme-toggle-btn {
+  background-color: var(--bg-secondary);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.theme-toggle-btn:hover {
+  background-color: var(--bg-secondary-hover);
+}
+
+/* Latar utama (60%) */
+.bg-zinc-50 {
+  background-color: var(--bg-page);
+}
+
+/* Permukaan kartu, navbar, modal & input (60%) */
+.bg-white {
+  background-color: var(--bg-surface);
+}
+
+/* Permukaan sekunder, filter, ringkasan & highlight lembut (30%) */
+.bg-zinc-100,
+.bg-zinc-50\/70,
+.bg-amber-50\/70,
+.bg-amber-50\/50,
+.bg-amber-50\/40,
+.bg-orange-50,
+.bg-orange-50\/70,
+.bg-orange-50\/50 {
+  background-color: var(--bg-secondary);
+}
+
+.hover\:bg-zinc-50:hover,
+.hover\:bg-zinc-50\/70:hover,
+.hover\:bg-zinc-100:hover,
+.hover\:bg-zinc-200:hover,
+.hover\:bg-orange-50:hover,
+.hover\:bg-orange-100:hover {
+  background-color: var(--bg-secondary-hover);
+}
+
+/* Garis batas (30%) */
+.border-zinc-100,
+.border-zinc-200,
+.border-zinc-200\/90,
+.border-zinc-300,
+.border-amber-200,
+.border-amber-200\/80,
+.border-amber-300,
+.border-orange-200,
+.border-orange-300 {
+  border-color: var(--border-subtle);
+}
+
+.divide-zinc-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-subtle);
+}
+
+/* Teks utama & sekunder */
+.text-zinc-900,
+.text-zinc-800 {
+  color: var(--text-primary);
+}
+
+.text-zinc-700,
+.text-zinc-600,
+.text-zinc-500,
+.text-zinc-400 {
+  color: var(--text-secondary);
+}
+
+/* Aksen utama Chili Crimson / Burnt Red (10%) */
+.bg-orange-600,
+.bg-zinc-900 {
+  background-color: var(--accent-primary);
+}
+
+.hover\:bg-orange-700:hover,
+.hover\:bg-orange-600:hover,
+.hover\:bg-zinc-800:hover {
+  background-color: var(--accent-primary-hover);
+}
+
+.border-orange-600 {
+  border-color: var(--accent-primary);
+}
+
+.text-orange-700,
+.text-orange-800,
+.text-orange-600 {
+  color: var(--accent-soft-text);
+}
+
+/* Penyesuaian form input agar menyatu di Light & Dark Mode */
+input[type="text"],
+input[type="tel"],
+input[type="password"],
+input[type="number"],
+input[type="date"],
+input[type="file"],
+select,
+textarea {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.75;
+}
+
+/* Status & badge di Dark Mode agar tidak menyilaukan */
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/40,
+.dark .bg-emerald-100 {
+  background-color: rgba(6, 78, 59, 0.38);
+}
+
+.dark .border-emerald-200,
+.dark .border-emerald-200\/80,
+.dark .border-emerald-300 {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.dark .text-emerald-800,
+.dark .text-emerald-700 {
+  color: #6ee7b7;
+}
+
+.dark .bg-red-50,
+.dark .bg-red-100 {
+  background-color: rgba(127, 29, 29, 0.4);
+}
+
+.dark .border-red-200,
+.dark .border-red-300 {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.dark .text-red-700,
+.dark .text-red-600 {
+  color: #fca5a5;
+}
+
+/* Bingkai QRIS tetap putih bersih agar mudah di-scan kamera di Dark Mode */
+.qris-frame {
+  background-color: #ffffff !important;
+}

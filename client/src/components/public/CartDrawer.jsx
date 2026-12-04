@@ -250,7 +250,7 @@ export default function CartDrawer({ open, onClose }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
       <div className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
           <div>
@@ -290,7 +290,9 @@ export default function CartDrawer({ open, onClose }) {
                           {formatBroth(item.broth_type)} · Level {item.spicy_level}
                         </p>
                         {toppingText && (
-                          <p className="mt-0.5 text-xs text-orange-700">+ {toppingText}</p>
+                          <p className="mt-0.5 text-xs font-medium text-orange-700">
+                            + {toppingText}
+                          </p>
                         )}
                         {item.item_note && (
                           <p className="mt-0.5 text-[11px] italic text-zinc-500">
@@ -349,7 +351,7 @@ export default function CartDrawer({ open, onClose }) {
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Contoh: Rina"
-                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-600"
                   />
                 </div>
 
@@ -363,7 +365,7 @@ export default function CartDrawer({ open, onClose }) {
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="Contoh: 08123456789"
-                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-600"
                   />
                 </div>
 
@@ -412,7 +414,7 @@ export default function CartDrawer({ open, onClose }) {
                           ? 'Contoh: Jl. Merdeka No. 12'
                           : 'Contoh: Ambil jam 19.30'
                     }
-                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-600"
                   />
                 </div>
 
@@ -461,7 +463,7 @@ export default function CartDrawer({ open, onClose }) {
                             src={qrisSrc}
                             alt="QRIS Warung Seblak"
                             onError={() => setQrisLoadError(true)}
-                            className="mx-auto mt-2.5 h-40 w-40 rounded-lg border border-zinc-200 bg-white object-contain p-1.5"
+                            className="qris-frame mx-auto mt-2.5 h-40 w-40 rounded-lg border border-zinc-200 object-contain p-1.5"
                           />
                           <button
                             type="button"
@@ -529,7 +531,7 @@ export default function CartDrawer({ open, onClose }) {
                     value={orderNote}
                     onChange={(e) => setOrderNote(e.target.value)}
                     placeholder="Contoh: Pesanan rombongan kantor"
-                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-500"
+                    className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-orange-600"
                   />
                 </div>
               </div>

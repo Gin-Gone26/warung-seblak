@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
+import ThemeToggle from '../common/ThemeToggle';
 
 export default function Navbar({ onOpenCart }) {
   const { totalCount } = useCart();
@@ -15,7 +16,7 @@ export default function Navbar({ onOpenCart }) {
 
   function handleOpenCartFromDrawer() {
     setMenuOpen(false);
-    onOpenCart();
+    onOpenCart?.();
   }
 
   return (
@@ -59,6 +60,8 @@ export default function Navbar({ onOpenCart }) {
             Lacak Pesanan
           </Link>
 
+          <ThemeToggle />
+
           <button
             type="button"
             onClick={onOpenCart}
@@ -71,38 +74,42 @@ export default function Navbar({ onOpenCart }) {
           </button>
         </nav>
 
-        {/* Tombol Burger Mobile */}
-        <button
-          type="button"
-          aria-label={menuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((prev) => !prev)}
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-800 transition hover:bg-zinc-100 sm:hidden"
-        >
-          {menuOpen ? (
-            <svg
-              className="h-5 w-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            >
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          ) : (
-            <svg
-              className="h-5 w-5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            >
-              <path d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
-          )}
-        </button>
+        {/* Kontrol Mobile: Toggle Tema + Tombol Burger */}
+        <div className="flex items-center gap-1.5 sm:hidden">
+          <ThemeToggle compact />
+
+          <button
+            type="button"
+            aria-label={menuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-800 transition hover:bg-zinc-100"
+          >
+            {menuOpen ? (
+              <svg
+                className="h-5 w-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              >
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            ) : (
+              <svg
+                className="h-5 w-5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              >
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Menu Dropdown Mobile */}

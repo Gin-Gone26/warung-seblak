@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import ThemeToggle from '../../components/common/ThemeToggle';
 import { adminApi, getAssetUrl } from '../../services/api';
 import {
   formatBroth,
@@ -607,7 +608,7 @@ export default function AdminDashboardPage() {
 
   return (
     <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-4 sm:py-7">
-      {/* Header Utama: 1 baris di desktop, burger menu di mobile */}
+      {/* Header Utama: 1 baris di desktop, burger menu + toggle tema di mobile */}
       <header className="relative border-b border-zinc-200 pb-4">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -615,7 +616,7 @@ export default function AdminDashboardPage() {
               <h1 className="truncate text-lg font-extrabold text-zinc-900 sm:text-2xl">
                 Dashboard Admin
               </h1>
-              <span className="rounded-lg bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-700 md:hidden">
+              <span className="rounded-lg bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-700 lg:hidden">
                 {activeTabLabel}
               </span>
             </div>
@@ -625,7 +626,7 @@ export default function AdminDashboardPage() {
           </div>
 
           {/* Navigasi Desktop (Sejajar 1 Baris) */}
-          <div className="hidden items-center gap-1.5 md:flex">
+          <div className="hidden items-center gap-1.5 lg:flex">
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -667,6 +668,8 @@ export default function AdminDashboardPage() {
               {soundEnabled ? 'Suara: Aktif' : 'Suara: Bisu'}
             </button>
 
+            <ThemeToggle />
+
             <button
               type="button"
               onClick={handleLogout}
@@ -676,8 +679,8 @@ export default function AdminDashboardPage() {
             </button>
           </div>
 
-          {/* Kontrol Mobile: Badge order masuk + Tombol Burger */}
-          <div className="flex items-center gap-2 md:hidden">
+          {/* Kontrol Mobile/Tablet: Badge order masuk + Toggle Tema + Tombol Burger */}
+          <div className="flex items-center gap-1.5 lg:hidden">
             {pendingCount > 0 && (
               <button
                 type="button"
@@ -687,6 +690,7 @@ export default function AdminDashboardPage() {
                 {pendingCount} Baru
               </button>
             )}
+            <ThemeToggle compact />
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -715,9 +719,9 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Dropdown Menu Burger di Mobile */}
+        {/* Dropdown Menu Burger di Mobile/Tablet */}
         {mobileMenuOpen && (
-          <div className="mt-3 space-y-1.5 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-lg md:hidden">
+          <div className="mt-3 space-y-1.5 rounded-2xl border border-zinc-200 bg-white p-2.5 shadow-lg lg:hidden">
             {navItems.map((item) => (
               <button
                 key={item.id}
@@ -773,7 +777,7 @@ export default function AdminDashboardPage() {
 
       {/* Banner Alert Pesanan Baru Masuk */}
       {newOrderAlert && (
-        <div className="mt-4 flex flex-col gap-2.5 rounded-2xl border border-orange-300 bg-orange-50 px-4 py-3 text-xs text-orange-950 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col gap-2.5 rounded-2xl border border-orange-300 bg-orange-50 px-4 py-3 text-xs text-zinc-900 shadow-xs sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="font-extrabold text-orange-800">
               {newOrderAlert.count > 1
@@ -910,7 +914,7 @@ export default function AdminDashboardPage() {
                           <select
                             value={ord.status}
                             onChange={(e) => handleStatusChange(ord.id, e.target.value)}
-                            className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-500"
+                            className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-600"
                           >
                             {NEXT_STATUS_OPTIONS.map((opt) => (
                               <option key={opt} value={opt}>
@@ -927,7 +931,7 @@ export default function AdminDashboardPage() {
                             onChange={(e) =>
                               handlePaymentStatusChange(ord.id, ord.order_code, e.target.value)
                             }
-                            className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-500"
+                            className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-orange-600"
                           >
                             {PAYMENT_STATUS_OPTIONS.map((pOpt) => (
                               <option key={pOpt} value={pOpt}>
@@ -1016,7 +1020,6 @@ export default function AdminDashboardPage() {
 
       {tab === 'recap' && (
         <section className="mt-5 space-y-4">
-          {/* Panel Filter Periode & Rentang Tanggal */}
           <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center">
@@ -1042,7 +1045,7 @@ export default function AdminDashboardPage() {
                     type="checkbox"
                     checked={recapOnlyPaid}
                     onChange={(e) => setRecapOnlyPaid(e.target.checked)}
-                    className="h-4 w-4 accent-orange-600"
+                    className="h-4 w-4 accent-red-700"
                   />
                   <span>Hanya Lunas (PAID)</span>
                 </label>
@@ -1066,7 +1069,7 @@ export default function AdminDashboardPage() {
                   type="date"
                   value={recapStartDate}
                   onChange={(e) => setRecapStartDate(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500 sm:w-auto"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-600 sm:w-auto"
                 />
               </div>
 
@@ -1078,7 +1081,7 @@ export default function AdminDashboardPage() {
                   type="date"
                   value={recapEndDate}
                   onChange={(e) => setRecapEndDate(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-500 sm:w-auto"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-800 outline-none focus:border-orange-600 sm:w-auto"
                 />
               </div>
 
@@ -1101,7 +1104,6 @@ export default function AdminDashboardPage() {
             <p className="py-10 text-center text-sm text-zinc-500">Memuat rekap pemasukan...</p>
           ) : (
             <>
-              {/* Ringkasan Total */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs">
                   <p className="text-xs font-medium text-zinc-500">Total Pemasukan</p>
@@ -1123,7 +1125,6 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Ringkasan per Metode Pembayaran */}
               <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-2xs sm:p-5">
                 <h2 className="text-sm font-bold text-zinc-900">
                   Ringkasan per Metode Pembayaran
@@ -1149,7 +1150,6 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Tabel Periode */}
               <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xs">
                 <div className="border-b border-zinc-100 px-4 py-3.5 sm:px-5">
                   <h2 className="text-sm font-bold text-zinc-900">
@@ -1480,7 +1480,7 @@ export default function AdminDashboardPage() {
                     onChange={(e) =>
                       setPaymentSettings((prev) => ({ ...prev, qrisEnabled: e.target.checked }))
                     }
-                    className="h-4 w-4 accent-orange-600"
+                    className="h-4 w-4 accent-red-700"
                   />
                   <span>Aktif</span>
                 </label>
@@ -1504,7 +1504,7 @@ export default function AdminDashboardPage() {
                   <img
                     src={getAssetUrl(paymentSettings.qrisImageUrl)}
                     alt="Preview QRIS"
-                    className="h-28 w-28 shrink-0 rounded-xl border border-zinc-200 bg-white object-contain p-1.5"
+                    className="qris-frame h-28 w-28 shrink-0 rounded-xl border border-zinc-200 object-contain p-1.5"
                   />
                 )}
                 <div className="min-w-0 flex-1">
@@ -1541,7 +1541,7 @@ export default function AdminDashboardPage() {
                     onChange={(e) =>
                       setPaymentSettings((prev) => ({ ...prev, ewalletEnabled: e.target.checked }))
                     }
-                    className="h-4 w-4 accent-orange-600"
+                    className="h-4 w-4 accent-red-700"
                   />
                   <span>Aktif</span>
                 </label>
@@ -1576,7 +1576,7 @@ export default function AdminDashboardPage() {
                         bankTransferEnabled: e.target.checked,
                       }))
                     }
-                    className="h-4 w-4 accent-orange-600"
+                    className="h-4 w-4 accent-red-700"
                   />
                   <span>Aktif</span>
                 </label>
@@ -1608,7 +1608,7 @@ export default function AdminDashboardPage() {
 
       {/* Modal Tambah Menu */}
       {showAddMenuModal && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleAddMenu}
             className="max-h-[90vh] w-full max-w-md space-y-3.5 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
@@ -1707,7 +1707,7 @@ export default function AdminDashboardPage() {
 
       {/* Modal Tambah Bahan Prasmanan */}
       {showAddToppingModal && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleAddTopping}
             className="max-h-[90vh] w-full max-w-md space-y-3.5 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
@@ -1848,7 +1848,7 @@ export default function AdminDashboardPage() {
 
       {/* Modal Edit Menu */}
       {editingMenu && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleSaveEditMenu}
             className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
@@ -1927,7 +1927,7 @@ export default function AdminDashboardPage() {
 
       {/* Modal Edit Bahan Prasmanan */}
       {editingTopping && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
           <form
             onSubmit={handleSaveEditTopping}
             className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"

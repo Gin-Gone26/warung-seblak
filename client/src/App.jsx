@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import CartDrawer from './components/public/CartDrawer';
 import Navbar from './components/public/Navbar';
 import { CartProvider } from './context/CartContext';
+import { ThemeProvider } from './context/ThemeContext';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminLoginPage from './pages/admin/AdminLoginPage';
 import HomePage from './pages/public/HomePage';
@@ -15,7 +16,7 @@ function AppContent() {
   const isAdminRoute = pathname.startsWith('/admin');
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900">
+    <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors">
       {!isAdminRoute && <Navbar onOpenCart={() => setCartOpen(true)} />}
       {!isAdminRoute && <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} />}
 
@@ -33,10 +34,12 @@ function AppContent() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <CartProvider>
-        <AppContent />
-      </CartProvider>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <CartProvider>
+          <AppContent />
+        </CartProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }
