@@ -70,6 +70,14 @@ function escapeHtml(val) {
     .replace(/"/g, '&quot;');
 }
 
+function formatPercent(part, total) {
+  const numPart = Number(part) || 0;
+  const numTotal = Number(total) || 0;
+  if (numTotal <= 0 || numPart <= 0) return '0%';
+  const pct = (numPart / numTotal) * 100;
+  return `${pct >= 10 ? pct.toFixed(0) : pct.toFixed(1)}%`;
+}
+
 function playNotificationChime() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -119,6 +127,15 @@ export default function AdminDashboardPage() {
     byPayment: {},
     breakdown: [],
   });
+
+  // State Modal Unduh Rekapan
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState('csv'); // 'csv' | 'pdf'
+  const [exportPeriod, setExportPeriod] = useState('daily');
+  const [exportStartDate, setExportStartDate] = useState('');
+  const [exportEndDate, setExportEndDate] = useState('');
+  const [exportOnlyPaid, setExportOnlyPaid] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // State Notifikasi Pesanan Baru
   const [soundEnabled, setSoundEnabled] = useState(() => {
@@ -338,111 +355,125 @@ export default function AdminDashboardPage() {
     setMobileMenuOpen(false);
   }
 
-  function handleDownloadRecapCsv() {
-    setFeedback('');
+  function openExportModal(format) {
     setErrorMsg('');
-
-    const periodLabel = RECAP_PERIODS.find((p) => p.id === recapPeriod)?.label || 'Per Hari';
-    const dateRangeLabel =
-      recapStartDate || recapEndDate
-        ? `${recapStartDate || 'Awal'} s/d ${recapEndDate || 'Sekarang'}`
-        : 'Semua Tanggal';
-    const statusFilterLabel = recapOnlyPaid
-      ? 'Hanya Pesanan Selesai & Lunas (PAID)'
-      : 'Semua Pesanan Selesai (COMPLETED)';
-
-    const rows = [
-      ['LAPORAN REKAP PEMASUKAN WARUNG SEBLAK'],
-      ['Kategori Periode', periodLabel],
-      ['Rentang Tanggal', dateRangeLabel],
-      ['Filter Pembayaran', statusFilterLabel],
-      ['Waktu Unduh', new Date().toLocaleString('id-ID')],
-      [],
-      ['RINGKASAN TOTAL'],
-      ['Total Pemasukan (Rp)', recapData.summary?.totalRevenue || 0],
-      ['Jumlah Pesanan Selesai', recapData.summary?.totalOrders || 0],
-      ['Rata-rata per Order (Rp)', recapData.summary?.averageOrderValue || 0],
-      [],
-      ['RINGKASAN PER METODE PEMBAYARAN'],
-      ['Metode Pembayaran', 'Jumlah Pesanan', 'Total Pemasukan (Rp)'],
-      ...Object.keys(PAYMENT_METHOD_LABELS).map((methodKey) => {
-        const stats = recapData.byPayment?.[methodKey] || { count: 0, revenue: 0 };
-        return [PAYMENT_METHOD_LABELS[methodKey], stats.count, stats.revenue];
-      }),
-      [],
-      [`RINCIAN REKAP (${periodLabel.toUpperCase()})`],
-      ['Periode', 'Jumlah Order', 'Total Pemasukan (Rp)'],
-      ...(recapData.breakdown.length > 0
-        ? recapData.breakdown.map((r) => [r.label, r.orderCount, r.revenue])
-        : [['Belum ada data pada periode/rentang ini', 0, 0]]),
-    ];
-
-    const csvContent =
-      '\uFEFF' + rows.map((row) => row.map((cell) => escapeCsvValue(cell)).join(',')).join('\r\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const datePart =
-      recapStartDate && recapEndDate
-        ? `${recapStartDate}_sd_${recapEndDate}`
-        : new Date().toISOString().slice(0, 10);
-
-    link.href = url;
-    link.download = `rekap-warung-seblak-${recapPeriod}-${datePart}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-    setFeedback('File rekapan CSV berhasil diunduh (bisa langsung dibuka di Excel).');
+    setExportFormat(format);
+    setExportPeriod(recapPeriod);
+    setExportStartDate(recapStartDate);
+    setExportEndDate(recapEndDate);
+    setExportOnlyPaid(recapOnlyPaid);
+    setExportModalOpen(true);
   }
 
-  function handlePrintRecapPdf() {
-    setFeedback('');
-    setErrorMsg('');
-
-    const periodLabel = RECAP_PERIODS.find((p) => p.id === recapPeriod)?.label || 'Per Hari';
+  function buildCsvFromData(data, { period, startDate, endDate, onlyPaid }) {
+    const periodLabel = RECAP_PERIODS.find((p) => p.id === period)?.label || 'Per Hari';
     const dateRangeLabel =
-      recapStartDate || recapEndDate
-        ? `${recapStartDate || 'Awal'} s/d ${recapEndDate || 'Sekarang'}`
+      startDate || endDate
+        ? `${startDate || 'Awal'} s/d ${endDate || 'Sekarang'}`
         : 'Semua Tanggal';
-    const statusFilterLabel = recapOnlyPaid
+    const paymentFilterLabel = onlyPaid
       ? 'Hanya Pesanan Selesai & Lunas (PAID)'
       : 'Semua Pesanan Selesai (COMPLETED)';
+
+    const totalRevenue = Number(data.summary?.totalRevenue) || 0;
+    const totalOrders = Number(data.summary?.totalOrders) || 0;
+    const avgOrder = Number(data.summary?.averageOrderValue) || 0;
+    const breakdownRows = data.breakdown || [];
+
+    const rows = [
+      ['WARUNG SEBLAK — LAPORAN REKAP PEMASUKAN'],
+      ['Kelompok Periode', periodLabel],
+      ['Rentang Tanggal', dateRangeLabel],
+      ['Filter Pembayaran', paymentFilterLabel],
+      ['Tanggal Cetak / Unduh', new Date().toLocaleString('id-ID')],
+      [],
+      ['1. RINGKASAN EKSEKUTIF'],
+      ['Metrik', 'Nilai'],
+      ['Total Pemasukan (Rp)', totalRevenue],
+      ['Total Pesanan Selesai', `${totalOrders} order`],
+      ['Rata-rata per Order (Rp)', avgOrder],
+      [],
+      ['2. RINCIAN PER METODE PEMBAYARAN'],
+      ['Metode Pembayaran', 'Jumlah Order', 'Total Pemasukan (Rp)', 'Porsi Pemasukan'],
+      ...Object.keys(PAYMENT_METHOD_LABELS).map((methodKey) => {
+        const stats = data.byPayment?.[methodKey] || { count: 0, revenue: 0 };
+        const rev = Number(stats.revenue) || 0;
+        return [
+          PAYMENT_METHOD_LABELS[methodKey],
+          Number(stats.count) || 0,
+          rev,
+          formatPercent(rev, totalRevenue),
+        ];
+      }),
+      [],
+      [`3. REKAP RINCIAN (${periodLabel.toUpperCase()})`],
+      ['Periode', 'Jumlah Order', 'Total Pemasukan (Rp)'],
+      ...(breakdownRows.length > 0
+        ? breakdownRows.map((r) => [
+            r.label,
+            Number(r.orderCount) || 0,
+            Number(r.revenue) || 0,
+          ])
+        : [['Belum ada transaksi selesai pada periode/rentang ini', 0, 0]]),
+      ['TOTAL KESELURUHAN', totalOrders, totalRevenue],
+    ];
+
+    return (
+      '\uFEFF' + rows.map((row) => row.map((cell) => escapeCsvValue(cell)).join(',')).join('\r\n')
+    );
+  }
+
+  function openFormattedPdfPrint(data, { period, startDate, endDate, onlyPaid }) {
+    const periodLabel = RECAP_PERIODS.find((p) => p.id === period)?.label || 'Per Hari';
+    const dateRangeLabel =
+      startDate || endDate
+        ? `${startDate || 'Awal'} s/d ${endDate || 'Sekarang'}`
+        : 'Semua Tanggal';
+    const paymentFilterLabel = onlyPaid
+      ? 'Hanya Lunas (PAID)'
+      : 'Semua Pesanan Selesai (COMPLETED)';
+
+    const totalRevenue = Number(data.summary?.totalRevenue) || 0;
+    const totalOrders = Number(data.summary?.totalOrders) || 0;
+    const avgOrder = Number(data.summary?.averageOrderValue) || 0;
+    const breakdownRows = data.breakdown || [];
+    const printedAt = new Date().toLocaleString('id-ID');
 
     const paymentRowsHtml = Object.keys(PAYMENT_METHOD_LABELS)
       .map((methodKey) => {
-        const stats = recapData.byPayment?.[methodKey] || { count: 0, revenue: 0 };
+        const stats = data.byPayment?.[methodKey] || { count: 0, revenue: 0 };
+        const rev = Number(stats.revenue) || 0;
+        const cnt = Number(stats.count) || 0;
         return `
           <tr>
             <td>${escapeHtml(PAYMENT_METHOD_LABELS[methodKey])}</td>
-            <td style="text-align:center;">${stats.count} pesanan</td>
-            <td style="text-align:right;font-weight:700;">${escapeHtml(formatRupiah(stats.revenue))}</td>
+            <td class="num-center">${cnt} order</td>
+            <td class="num-center">${escapeHtml(formatPercent(rev, totalRevenue))}</td>
+            <td class="num-right bold">${escapeHtml(formatRupiah(rev))}</td>
           </tr>
         `;
       })
       .join('');
 
     const breakdownRowsHtml =
-      recapData.breakdown.length > 0
-        ? recapData.breakdown
+      breakdownRows.length > 0
+        ? breakdownRows
             .map(
               (r) => `
           <tr>
             <td>${escapeHtml(r.label)}</td>
-            <td style="text-align:center;">${r.orderCount} pesanan</td>
-            <td style="text-align:right;font-weight:700;">${escapeHtml(formatRupiah(r.revenue))}</td>
+            <td class="num-center">${Number(r.orderCount) || 0} order</td>
+            <td class="num-right bold">${escapeHtml(formatRupiah(Number(r.revenue) || 0))}</td>
           </tr>
         `
             )
             .join('')
-        : `<tr><td colspan="3" style="text-align:center;color:#666;">Belum ada data pada periode/rentang ini.</td></tr>`;
+        : `<tr><td colspan="3" class="empty-row">Belum ada transaksi selesai pada periode atau rentang tanggal ini.</td></tr>`;
 
-    const printWindow = window.open('', '_blank', 'width=900,height=700');
+    const printWindow = window.open('', '_blank', 'width=960,height=740');
     if (!printWindow) {
       setErrorMsg('Popup diblokir browser. Izinkan popup untuk mencetak / menyimpan PDF.');
-      return;
+      return false;
     }
 
     printWindow.document.write(`
@@ -450,104 +481,329 @@ export default function AdminDashboardPage() {
       <html lang="id">
         <head>
           <meta charset="utf-8" />
-          <title>Rekap Pemasukan Warung Seblak (${escapeHtml(periodLabel)})</title>
+          <title>Rekap Pemasukan Warung Seblak — ${escapeHtml(periodLabel)}</title>
           <style>
-            body {
-              font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-              color: #1f1a17;
-              padding: 28px;
-              line-height: 1.45;
+            @page {
+              size: A4 portrait;
+              margin: 16mm 14mm 18mm 14mm;
             }
-            h1 { margin: 0 0 4px; font-size: 20px; }
-            .sub { margin: 0 0 16px; color: #5c5049; font-size: 12px; }
-            .meta {
+            * {
+              box-sizing: border-box;
+            }
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+              color: #27201c;
+              margin: 0;
+              padding: 0;
+              font-size: 11.5px;
+              line-height: 1.45;
+              background: #ffffff;
+            }
+            .doc-header {
+              display: flex;
+              justify-content: space-between;
+              align-items: flex-start;
+              border-bottom: 2px solid #b91c1c;
+              padding-bottom: 12px;
+              margin-bottom: 14px;
+            }
+            .brand-badge {
+              display: inline-block;
+              background: #b91c1c;
+              color: #ffffff;
+              font-weight: 800;
+              font-size: 10px;
+              letter-spacing: 0.6px;
+              padding: 3px 8px;
+              border-radius: 5px;
+              margin-bottom: 5px;
+            }
+            h1 {
+              margin: 0;
+              font-size: 18px;
+              font-weight: 800;
+              color: #1f1916;
+            }
+            .doc-sub {
+              margin: 2px 0 0;
+              font-size: 11px;
+              color: #6e5d53;
+            }
+            .doc-meta-right {
+              text-align: right;
+              font-size: 10.5px;
+              color: #5c4e46;
+            }
+            .filter-bar {
+              display: flex;
+              flex-wrap: wrap;
+              gap: 8px 18px;
               background: #faf6f0;
               border: 1px solid #e5cbb6;
-              border-radius: 10px;
-              padding: 10px 14px;
-              font-size: 12px;
-              margin-bottom: 18px;
+              border-radius: 8px;
+              padding: 9px 12px;
+              margin-bottom: 14px;
+              font-size: 11px;
             }
-            .cards {
+            .filter-item strong {
+              color: #27201c;
+            }
+            .summary-grid {
               display: grid;
               grid-template-columns: repeat(3, 1fr);
               gap: 10px;
-              margin-bottom: 20px;
+              margin-bottom: 16px;
             }
-            .card {
+            .summary-card {
               border: 1px solid #e5cbb6;
-              border-radius: 10px;
-              padding: 12px;
+              background: #fffdf9;
+              border-radius: 8px;
+              padding: 10px 12px;
             }
-            .card-label { font-size: 11px; color: #6e5d53; margin: 0; }
-            .card-val { font-size: 17px; font-weight: 800; margin: 4px 0 0; }
-            h2 { font-size: 14px; margin: 18px 0 8px; }
-            table { width: 100%; border-collapse: collapse; font-size: 12px; }
-            th, td { border: 1px solid #e5cbb6; padding: 8px 10px; text-align: left; }
-            th { background: #f6e6d8; font-weight: 700; }
-            @media print {
-              body { padding: 0; }
+            .summary-label {
+              font-size: 10.5px;
+              color: #6e5d53;
+              margin: 0 0 4px;
+            }
+            .summary-value {
+              margin: 0;
+              font-size: 15px;
+              font-weight: 800;
+              color: #27201c;
+            }
+            .summary-value.money {
+              color: #15803d;
+            }
+            .section-title {
+              font-size: 12.5px;
+              font-weight: 700;
+              color: #27201c;
+              margin: 16px 0 7px;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin-bottom: 12px;
+              font-size: 11px;
+            }
+            thead th {
+              background: #f6e6d8;
+              color: #27201c;
+              font-weight: 700;
+              border: 1px solid #dfc3ac;
+              padding: 7px 10px;
+              text-align: left;
+            }
+            tbody td {
+              border: 1px solid #ead6c5;
+              padding: 7px 10px;
+              color: #27201c;
+            }
+            tbody tr:nth-child(even) td {
+              background: #fcf9f5;
+            }
+            tfoot td {
+              border: 1px solid #dfc3ac;
+              background: #f6e6d8;
+              font-weight: 800;
+              padding: 8px 10px;
+              color: #1f1916;
+            }
+            .num-center {
+              text-align: center;
+            }
+            .num-right {
+              text-align: right;
+            }
+            .bold {
+              font-weight: 700;
+            }
+            .empty-row {
+              text-align: center;
+              color: #7c6b60;
+              padding: 14px 10px;
+            }
+            .doc-footer {
+              margin-top: 18px;
+              padding-top: 8px;
+              border-top: 1px solid #e5cbb6;
+              display: flex;
+              justify-content: space-between;
+              font-size: 10px;
+              color: #7c6b60;
+            }
+            .page-num::after {
+              content: "Halaman " counter(page) " dari " counter(pages);
             }
           </style>
         </head>
         <body>
-          <h1>Laporan Rekap Pemasukan — Warung Seblak</h1>
-          <p class="sub">Dicetak pada ${escapeHtml(new Date().toLocaleString('id-ID'))}</p>
-
-          <div class="meta">
-            <strong>Periode:</strong> ${escapeHtml(periodLabel)} &nbsp;|&nbsp;
-            <strong>Rentang:</strong> ${escapeHtml(dateRangeLabel)} &nbsp;|&nbsp;
-            <strong>Filter:</strong> ${escapeHtml(statusFilterLabel)}
-          </div>
-
-          <div class="cards">
-            <div class="card">
-              <p class="card-label">Total Pemasukan</p>
-              <p class="card-val" style="color:#15803d;">${escapeHtml(formatRupiah(recapData.summary?.totalRevenue || 0))}</p>
+          <div class="doc-header">
+            <div>
+              <span class="brand-badge">WARUNG SEBLAK</span>
+              <h1>Laporan Rekap Pemasukan</h1>
+              <p class="doc-sub">Rekapitulasi transaksi pesanan selesai &amp; ringkasan pembayaran</p>
             </div>
-            <div class="card">
-              <p class="card-label">Pesanan Selesai</p>
-              <p class="card-val">${recapData.summary?.totalOrders || 0} order</p>
-            </div>
-            <div class="card">
-              <p class="card-label">Rata-rata per Order</p>
-              <p class="card-val">${escapeHtml(formatRupiah(recapData.summary?.averageOrderValue || 0))}</p>
+            <div class="doc-meta-right">
+              <div><strong>Dicetak:</strong> ${escapeHtml(printedAt)}</div>
+              <div><strong>Format:</strong> PDF / Cetak</div>
             </div>
           </div>
 
-          <h2>Ringkasan per Metode Pembayaran</h2>
+          <div class="filter-bar">
+            <div class="filter-item"><strong>Periode:</strong> ${escapeHtml(periodLabel)}</div>
+            <div class="filter-item"><strong>Rentang Tanggal:</strong> ${escapeHtml(dateRangeLabel)}</div>
+            <div class="filter-item"><strong>Status Bayar:</strong> ${escapeHtml(paymentFilterLabel)}</div>
+          </div>
+
+          <div class="summary-grid">
+            <div class="summary-card">
+              <p class="summary-label">Total Pemasukan</p>
+              <p class="summary-value money">${escapeHtml(formatRupiah(totalRevenue))}</p>
+            </div>
+            <div class="summary-card">
+              <p class="summary-label">Pesanan Selesai</p>
+              <p class="summary-value">${totalOrders} order</p>
+            </div>
+            <div class="summary-card">
+              <p class="summary-label">Rata-rata per Order</p>
+              <p class="summary-value">${escapeHtml(formatRupiah(avgOrder))}</p>
+            </div>
+          </div>
+
+          <h2 class="section-title">Ringkasan per Metode Pembayaran</h2>
           <table>
             <thead>
               <tr>
                 <th>Metode Pembayaran</th>
-                <th style="text-align:center;">Jumlah Order</th>
-                <th style="text-align:right;">Total Pemasukan</th>
+                <th class="num-center">Jumlah Order</th>
+                <th class="num-center">Porsi</th>
+                <th class="num-right">Total Pemasukan</th>
               </tr>
             </thead>
             <tbody>${paymentRowsHtml}</tbody>
+            <tfoot>
+              <tr>
+                <td>Total Seluruh Metode</td>
+                <td class="num-center">${totalOrders} order</td>
+                <td class="num-center">100%</td>
+                <td class="num-right">${escapeHtml(formatRupiah(totalRevenue))}</td>
+              </tr>
+            </tfoot>
           </table>
 
-          <h2>Rincian Rekap (${escapeHtml(periodLabel)})</h2>
+          <h2 class="section-title">Rincian Rekap (${escapeHtml(periodLabel)})</h2>
           <table>
             <thead>
               <tr>
                 <th>Periode</th>
-                <th style="text-align:center;">Jumlah Order</th>
-                <th style="text-align:right;">Total Pemasukan</th>
+                <th class="num-center">Jumlah Order</th>
+                <th class="num-right">Total Pemasukan</th>
               </tr>
             </thead>
             <tbody>${breakdownRowsHtml}</tbody>
+            <tfoot>
+              <tr>
+                <td>Total Keseluruhan</td>
+                <td class="num-center">${totalOrders} order</td>
+                <td class="num-right">${escapeHtml(formatRupiah(totalRevenue))}</td>
+              </tr>
+            </tfoot>
           </table>
+
+          <div class="doc-footer">
+            <span>Warung Seblak — Dokumen Internal Rekap Pemasukan</span>
+            <span class="page-num"></span>
+          </div>
 
           <script>
             window.onload = function () {
-              window.print();
+              setTimeout(function () {
+                window.print();
+              }, 120);
             };
           </script>
         </body>
       </html>
     `);
     printWindow.document.close();
+    return true;
+  }
+
+  async function handleConfirmExport(e) {
+    e.preventDefault();
+    if (!token) return;
+    setFeedback('');
+    setErrorMsg('');
+    setExporting(true);
+
+    try {
+      const data = await adminApi.getRecap(
+        token,
+        exportPeriod,
+        exportOnlyPaid,
+        exportStartDate,
+        exportEndDate
+      );
+
+      const normalizedData = {
+        summary: data.summary || { totalRevenue: 0, totalOrders: 0, averageOrderValue: 0 },
+        byPayment: data.byPayment || {},
+        breakdown: data.breakdown || [],
+      };
+
+      // Sinkronkan filter di halaman utama agar sesuai dengan pilihan unduhan
+      setRecapPeriod(exportPeriod);
+      setRecapStartDate(exportStartDate);
+      setRecapEndDate(exportEndDate);
+      setRecapOnlyPaid(exportOnlyPaid);
+      setRecapData(normalizedData);
+
+      const datePart =
+        exportStartDate && exportEndDate
+          ? `${exportStartDate}_sd_${exportEndDate}`
+          : exportStartDate
+            ? `dari_${exportStartDate}`
+            : exportEndDate
+              ? `sampai_${exportEndDate}`
+              : new Date().toISOString().slice(0, 10);
+
+      if (exportFormat === 'csv') {
+        const csvString = buildCsvFromData(normalizedData, {
+          period: exportPeriod,
+          startDate: exportStartDate,
+          endDate: exportEndDate,
+          onlyPaid: exportOnlyPaid,
+        });
+        const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `rekap-warung-seblak-${exportPeriod}-${datePart}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        setExportModalOpen(false);
+        setFeedback('Rekapan Excel (CSV) berhasil diunduh dengan format yang dirapikan.');
+      } else {
+        const opened = openFormattedPdfPrint(normalizedData, {
+          period: exportPeriod,
+          startDate: exportStartDate,
+          endDate: exportEndDate,
+          onlyPaid: exportOnlyPaid,
+        });
+        if (opened) {
+          setExportModalOpen(false);
+          setFeedback('Pratinjau laporan PDF siap dicetak atau disimpan.');
+        }
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal menyiapkan rekapan');
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function handleStatusChange(orderId, nextStatus) {
@@ -1288,7 +1544,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   type="button"
-                  onClick={handleDownloadRecapCsv}
+                  onClick={() => openExportModal('csv')}
                   disabled={loading}
                   className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
                 >
@@ -1297,7 +1553,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   type="button"
-                  onClick={handlePrintRecapPdf}
+                  onClick={() => openExportModal('pdf')}
                   disabled={loading}
                   className="rounded-xl bg-orange-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-orange-700 disabled:opacity-50"
                 >
@@ -1442,6 +1698,146 @@ export default function AdminDashboardPage() {
             </>
           )}
         </section>
+      )}
+
+      {/* Modal Pilihan Periode & Format Unduh Rekapan */}
+      {exportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
+          <form
+            onSubmit={handleConfirmExport}
+            className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-2xl"
+          >
+            <div className="border-b border-zinc-100 pb-3">
+              <h3 className="text-base font-extrabold text-zinc-900">Unduh Rekapan Pemasukan</h3>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Pilih format file, kelompok periode, dan rentang tanggal yang ingin diunduh
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-zinc-700">Format File</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExportFormat('csv')}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                    exportFormat === 'csv'
+                      ? 'border-orange-600 bg-orange-50 text-orange-700'
+                      : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                  }`}
+                >
+                  Excel (CSV)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExportFormat('pdf')}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                    exportFormat === 'pdf'
+                      ? 'border-orange-600 bg-orange-50 text-orange-700'
+                      : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                  }`}
+                >
+                  Cetak / PDF
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-zinc-700">
+                Kelompok Periode
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {RECAP_PERIODS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setExportPeriod(p.id)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      exportPeriod === p.id
+                        ? 'border-orange-600 bg-orange-600 text-white'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Dari Tanggal (Opsional)
+                </label>
+                <input
+                  type="date"
+                  value={exportStartDate}
+                  onChange={(e) => setExportStartDate(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-zinc-700">
+                  Sampai Tanggal (Opsional)
+                </label>
+                <input
+                  type="date"
+                  value={exportEndDate}
+                  onChange={(e) => setExportEndDate(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-zinc-800">
+                <input
+                  type="checkbox"
+                  checked={exportOnlyPaid}
+                  onChange={(e) => setExportOnlyPaid(e.target.checked)}
+                  className="h-4 w-4 accent-red-700"
+                />
+                <span>Hanya Pesanan Lunas (PAID)</span>
+              </label>
+
+              {(exportStartDate || exportEndDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportStartDate('');
+                    setExportEndDate('');
+                  }}
+                  className="text-[11px] font-bold text-orange-700 hover:underline"
+                >
+                  Hapus Tanggal
+                </button>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => setExportModalOpen(false)}
+                className="rounded-xl border border-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={exporting}
+                className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-orange-700 disabled:opacity-60"
+              >
+                {exporting
+                  ? 'Menyiapkan...'
+                  : exportFormat === 'csv'
+                    ? 'Unduh CSV Sekarang'
+                    : 'Buka Pratinjau PDF'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {tab === 'catalog' && (
